@@ -198,7 +198,7 @@ export function ReservationEditor({ search: initialSearch, onSaved, onClose, sho
   const identityKey=JSON.stringify([f.customer_name,f.customer_phone,birthDate,gender]);
   const sameName = !customerId && !!enteredName && !!customers?.some(customer=>normalizedCustomerName(customer.name)===enteredName);
   const needsConfirmation = !customerId && blockedKey!==identityKey && (sameName||duplicateKey===identityKey);
-  const confirmationReady = !!birthDate && !!gender && f.customer_phone.replace(/\D/g, "").length>=7;
+  const confirmationReady = !!gender && f.customer_phone.replace(/\D/g, "").length>=7;
   const matches = search.trim()
     ? (customers ?? []).filter((c) => c.name.toLowerCase().includes(search.trim().toLowerCase()) || (c.phone ?? "").replace(/\D/g, "").includes(search.replace(/\D/g, "") || "\u0000") || String(c.customer_no) === search.trim().replace(/^No\.?\s*/i, "")).slice(0, 6)
     : [];
@@ -393,9 +393,10 @@ export function ReservationEditor({ search: initialSearch, onSaved, onClose, sho
           {selected&&canEditCustomer&&<p className="text-xs text-muted-foreground sm:col-span-2">수정 저장하면 입력한 고객명과 연락처가 연결된 고객정보에도 반영됩니다. 다른 고객의 예약이라면 기존 고객 검색에서 해당 고객을 선택해 주세요.</p>}
           <CustomerIdentityFields birthDate={birthDate} gender={gender} onBirthDate={setBirthDate} onGender={setGender} disabled={!canEditCustomer}/>
           {!customerId&&(sameName||duplicateKey===identityKey||blockedKey===identityKey)&&<div role="alert" className="space-y-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 sm:col-span-2">
-            <p>{blockedKey===identityKey?duplicate:"같은 이름의 고객이 있습니다. 생년월일·성별·전화번호를 비교한 후, 다른 사람일 때만 등록해 주세요."}</p>
+            <p>{blockedKey===identityKey?duplicate:"같은 이름의 고객이 있습니다. 등록된 정보를 비교해 다른 사람인지 확인해 주세요. 생년월일은 아는 경우에만 입력하세요."}</p>
             <SameNameCustomerList customers={customers} name={f.customer_name}/>
-            {needsConfirmation&&<label className="flex gap-2"><Checkbox disabled={!confirmationReady} checked={confirmedKey===identityKey} onCheckedChange={value=>setConfirmedKey(value===true?identityKey:"")}/>기존 고객과 비교했고, 다른 사람임을 확인했습니다.</label>}
+            {needsConfirmation&&!confirmationReady&&<p>확인하려면 성별을 선택하고 연락처를 입력해 주세요.</p>}
+            {needsConfirmation&&<label className="flex min-h-11 cursor-pointer items-center gap-2 py-2"><Checkbox disabled={!confirmationReady} checked={confirmedKey===identityKey} onCheckedChange={value=>setConfirmedKey(value===true?identityKey:"")}/>기존 고객과 비교했고, 다른 사람임을 확인했습니다.</label>}
           </div>}
           <div className="space-y-2">
             <Label>고객 구분 (기본)</Label>

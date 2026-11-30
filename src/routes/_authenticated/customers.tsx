@@ -137,7 +137,7 @@ export function CustomerDialog({ customer, onClose, onSaved, draggable, onReserv
   const [blockedKey,setBlockedKey] = useState("");
   const sameName = !customer && !!normalizedCustomerName(name) && !!existingCustomers?.some(entry => normalizedCustomerName(entry.name) === normalizedCustomerName(name));
   const needsConfirmation = blockedKey !== confirmKey && (sameName || checkedKey === confirmKey);
-  const confirmationReady = !!birthDate && !!gender && phone.replace(/\D/g, "").length >= 7;
+  const confirmationReady = !!gender && phone.replace(/\D/g, "").length >= 7;
   const [memo, setMemo] = useState(customer?.memo ?? "");
   const [categoryId, setCategoryId] = useState(customer?.category_id ?? categories?.[0]?.id ?? "");
   const [tags, setTags] = useState<string[]>(customer?.customer_category_tags.map((t) => t.category_id) ?? []);
@@ -246,9 +246,10 @@ export function CustomerDialog({ customer, onClose, onSaved, draggable, onReserv
           <div className="space-y-1"><Label>메모</Label><Textarea value={memo} maxLength={500} onChange={(e) => setMemo(e.target.value)} /></div>
         </fieldset>
         {(sameName||checkedKey===confirmKey||blockedKey===confirmKey)&&<div role="alert" className="space-y-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          <p>{blockedKey===confirmKey?duplicate:"같은 이름의 고객이 있습니다. 생년월일·성별·전화번호를 비교한 후, 다른 사람일 때만 등록해 주세요."}</p>
+          <p>{blockedKey===confirmKey?duplicate:"같은 이름의 고객이 있습니다. 등록된 정보를 비교해 다른 사람인지 확인해 주세요. 생년월일은 아는 경우에만 입력하세요."}</p>
           <SameNameCustomerList customers={existingCustomers} name={name}/>
-          {needsConfirmation&&<label className="flex gap-2"><Checkbox disabled={!confirmationReady} checked={confirmed&&checkedKey===confirmKey} onCheckedChange={value=>{setCheckedKey(confirmKey);setConfirmed(value===true);}}/>기존 고객과 비교했고, 다른 사람임을 확인했습니다.</label>}
+          {needsConfirmation&&!confirmationReady&&<p>확인하려면 성별을 선택하고 연락처를 입력해 주세요.</p>}
+            {needsConfirmation&&<label className="flex min-h-11 cursor-pointer items-center gap-2 py-2"><Checkbox disabled={!confirmationReady} checked={confirmed&&checkedKey===confirmKey} onCheckedChange={value=>{setCheckedKey(confirmKey);setConfirmed(value===true);}}/>기존 고객과 비교했고, 다른 사람임을 확인했습니다.</label>}
         </div>}
         {canEdit ? (
           <Button className="h-11 w-full" disabled={busy||blockedKey===confirmKey||(needsConfirmation&&(!confirmationReady||!confirmed||checkedKey!==confirmKey))} onClick={save}>{needsConfirmation?"동명이인으로 등록":"저장"}</Button>
