@@ -354,7 +354,7 @@ function CalendarPage() {
                 items: dayItems(d),
                 highlight: isSameDay(d, new Date()),
               }))}
-              firstH={firstH} lastH={lastH} step={slotStep} view="week" colMinWidth={130} name={name}
+              firstH={firstH} lastH={lastH} step={slotStep} view="week" colMinWidth={160} minLaneWidth={160} name={name}
               canDrag={canDrag} conflict={conflict} onRes={openReservation} onSch={openSchedule} onDrop={onDrop}
               onEmpty={(c, m) => newAt(c.date, null, m)}
               colLabelText={(c) => format(c.date, "M월 d일")}
