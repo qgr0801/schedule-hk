@@ -8,7 +8,6 @@ import { PageHeader, Panel, StatusBadge } from "@/components/PageHeader";
 import { ExternalPerformance } from "@/components/ExternalPerformance";
 import { ReservationDialog } from "@/components/ReservationDialog";
 import { meQuery, profilesQuery, type Reservation } from "@/lib/app";
-import { BookingRouteManager } from "@/components/BookingRoutes";
 import { bookingRoutesQuery } from "@/lib/booking-routes";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Database } from "@/integrations/supabase/types";
@@ -24,9 +23,10 @@ type LinkedReservation = Database["public"]["Functions"]["my_linked_route_reserv
 function MyReservations() {
   const { data: me } = useQuery(meQuery);
   const admin = me?.active && me.role === "admin";
+  const canFilterRoutes = !!me?.active && (me.role === "admin" || me.role === "internal");
   const [previewId, setPreviewId] = useState("");
   const [routeId, setRouteId] = useState("");
-  const { data: routes } = useQuery({ ...bookingRoutesQuery, enabled: !!admin });
+  const { data: routes, error: routesError } = useQuery({ ...bookingRoutesQuery, enabled: canFilterRoutes });
   const { data: staff } = useQuery({ ...profilesQuery, enabled: !!admin });
   const external = useQuery({
     queryKey: ["external-preview-staff", me?.id],
@@ -49,7 +49,7 @@ function MyReservations() {
     },
   });
   const linkedRoute = preview ? links.data?.find(link => link.staff_id === preview.id)?.route_id : undefined;
-  const routeFilter = admin && !preview ? routeId : "";
+  const routeFilter = canFilterRoutes && !preview ? routeId : "";
   const [tab, setTab] = useState<"upcoming" | "past" | "cancelled">("upcoming");
   const [view, setView] = useState<"reservations" | "performance">("reservations");
   const [sel, setSel] = useState<Reservation | null>(null);
@@ -58,8 +58,9 @@ function MyReservations() {
     enabled: !!me && (!preview || links.isSuccess),
     queryFn: async () => {
       const query = supabase.from("reservations").select("*");
-      const { data, error } = await (routeFilter
-        ? query.eq("booking_route_id", routeFilter)
+      const { data, error } = await (routeFilter === "all" ? query
+        : routeFilter === "unassigned" ? query.is("booking_route_id", null)
+        : routeFilter ? query.eq("booking_route_id", routeFilter)
         : linkedRoute ? query.or(`created_by.eq.${owner},booking_route_id.eq.${linkedRoute}`)
         : query.eq("created_by", owner!)).order("start_at", { ascending: false });
       if (error) throw error;
@@ -90,23 +91,25 @@ function MyReservations() {
 
   return (
     <div>
-      <PageHeader title="내 예약" desc={preview ? `${preview.full_name} · 외부 직원 화면 미리보기` : routeFilter ? "선택한 경로의 예약을 표시합니다." : isExternal ? "내가 등록한 예약과 내 경로에 연결된 예약을 표시합니다." : "내가 등록한 예약만 표시됩니다. 취소된 예약도 이력과 함께 보관됩니다."} />
-      {admin && <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="grid gap-1 text-sm">경로
+      <PageHeader title="내 예약" desc={preview ? `${preview.full_name} · 외부 직원 화면 미리보기` : routeFilter === "all" ? "모든 경로의 예약을 표시합니다." : routeFilter ? "선택한 경로의 예약을 표시합니다." : isExternal ? "내가 등록한 예약과 내 경로에 연결된 예약을 표시합니다." : "내가 등록한 예약만 표시됩니다. 취소된 예약도 이력과 함께 보관됩니다."} />
+      {canFilterRoutes && <div className="mb-4 flex flex-wrap items-end gap-3">
+        <label className="grid gap-1 text-sm">예약 경로별 조회
           <select value={routeId} disabled={!!preview} onChange={e => setRouteId(e.target.value)} className="h-9 rounded-md border bg-background px-3">
             <option value="">내가 등록한 예약</option>
+            <option value="all">전체 경로</option>
+            <option value="unassigned">미지정</option>
             {routes?.map(route => <option key={route.id} value={route.id}>{route.name}</option>)}
           </select>
         </label>
-        <BookingRouteManager />
-        <label className="grid gap-1 text-sm">외부 직원 화면 미리보기
+        {routesError && <p role="alert">예약 경로를 불러오지 못했습니다.</p>}
+        {admin && <label className="grid gap-1 text-sm">외부 직원 화면 미리보기
           <select value={previewId} onChange={e => { setPreviewId(e.target.value); setView(e.target.value ? "performance" : "reservations"); setSel(null); }} className="h-9 rounded-md border bg-background px-3">
             <option value="">선택 안 함</option>
             {staff?.filter(person => person.is_active && external.data?.some(role => role.user_id === person.id)).map(person =>
               <option key={person.id} value={person.id}>{person.full_name}</option>)}
           </select>
-        </label>
-        {external.error && <p role="alert">외부 직원 목록을 불러오지 못했습니다.</p>}
+        </label>}
+        {admin && external.error && <p role="alert">외부 직원 목록을 불러오지 못했습니다.</p>}
       </div>}
       {(me?.role === "external" || preview) && <div className="mb-4 flex gap-2">
         <button type="button" aria-pressed={view === "reservations"} className="rounded-md border px-4 py-2 text-sm aria-pressed:bg-primary aria-pressed:text-primary-foreground" onClick={() => setView("reservations")}>예약 목록</button>
