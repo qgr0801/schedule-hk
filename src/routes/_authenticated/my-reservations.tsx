@@ -53,6 +53,10 @@ function MyReservations() {
   const [tab, setTab] = useState<"upcoming" | "past" | "cancelled">("upcoming");
   const [view, setView] = useState<"reservations" | "performance">("reservations");
   const [sel, setSel] = useState<Reservation | null>(null);
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [period, setPeriod] = useState({ start: "", end: "" });
+  const invalidPeriod = !!startDate && !!endDate && startDate > endDate;
   const { data, isPending, error } = useQuery({
     queryKey: ["reservations", "mine", me?.id, owner, routeFilter, linkedRoute],
     enabled: !!me && (!preview || links.isSuccess),
@@ -84,9 +88,11 @@ function MyReservations() {
   const ownIds = new Set(ownReservations.map((r) => r.id));
   const pending = isPending || (isExternal && linked.isPending);
   const now = Date.now();
-  const list = [...ownReservations, ...linkedReservations.filter((r) => !ownIds.has(r.id))].filter((r) =>
-    tab === "cancelled" ? r.status === "cancelled" : r.status !== "cancelled" && (tab === "upcoming" ? +new Date(r.end_at) >= now : +new Date(r.end_at) < now),
-  );
+  const list = [...ownReservations, ...linkedReservations.filter((r) => !ownIds.has(r.id))].filter((r) => {
+    const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(r.start_at));
+    if ((period.start && day < period.start) || (period.end && day > period.end)) return false;
+    return tab === "cancelled" ? r.status === "cancelled" : r.status !== "cancelled" && (tab === "upcoming" ? +new Date(r.end_at) >= now : +new Date(r.end_at) < now);
+  });
   list.sort((a, b) => (tab === "upcoming" ? 1 : -1) * (+new Date(a.start_at) - +new Date(b.start_at)));
 
   return (
@@ -119,6 +125,18 @@ function MyReservations() {
         : preview && links.error ? <p role="alert">연결 경로를 불러오지 못했습니다.</p>
         : preview && !linkedRoute ? <p>연결된 정산 경로가 없습니다.</p>
         : <ExternalPerformance key={owner} staffId={owner} preview={!!preview} />}</Panel> : <>
+      <form className="mb-4 flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); if (!invalidPeriod) { setPeriod({ start: startDate, end: endDate }); setSel(null); setLinkedSelection(null); } }}>
+        <label className="grid min-w-0 gap-1 text-sm">시작일
+          <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="h-10 min-w-0 rounded-md border bg-background px-2" />
+        </label>
+        <label className="grid min-w-0 gap-1 text-sm">종료일
+          <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="h-10 min-w-0 rounded-md border bg-background px-2" />
+        </label>
+        <button type="submit" disabled={invalidPeriod} className="h-10 rounded-md bg-primary px-4 text-sm text-primary-foreground disabled:opacity-50">기간 조회</button>
+        <button type="button" onClick={() => { setStartDate(""); setEndDate(""); setPeriod({ start: "", end: "" }); }} className="h-10 rounded-md border px-3 text-sm">초기화</button>
+        {invalidPeriod && <p role="alert" className="w-full text-sm text-destructive">종료일은 시작일 이후여야 합니다.</p>}
+        {(period.start || period.end) && <p role="status" className="w-full text-sm text-muted-foreground">{period.start || "처음"} ~ {period.end || "전체"} · 예약일 기준</p>}
+      </form>
       <div className="mb-4 flex gap-1 rounded-lg bg-background p-1 shadow-card sm:w-fit">
         {([["upcoming", "예정"], ["past", "지난 예약"], ["cancelled", "취소"]] as const).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={cn("flex-1 rounded-md px-4 py-2 text-sm", tab === k ? "bg-primary text-primary-foreground" : "text-muted-foreground")}>{l}</button>
