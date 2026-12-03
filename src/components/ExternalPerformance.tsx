@@ -30,7 +30,6 @@ export function ExternalPerformance({ staffId, preview = false }: { staffId: str
       return data as Report | null;
     },
   });
-  const entries = report.data?.entries ?? [];
   const settlements = report.data?.settlements ?? [];
   return <section className="space-y-4">
     <h2 className="text-xl font-semibold">내 성과 · 본인 경로</h2>
@@ -46,11 +45,6 @@ export function ExternalPerformance({ staffId, preview = false }: { staffId: str
     {report.error && <p role="alert">성과를 불러오지 못했습니다.</p>}
     {report.data === null && <p>연결된 정산 경로가 없습니다. 관리자에게 문의해 주세요.</p>}
     {report.data && <>
-      <p className="text-sm text-muted-foreground">{period.from} ~ {period.to} · 결제일 기준</p>
-      <p className="font-semibold">매출 합계 (수납(원) 기준) {won(entries.reduce((sum, row) => sum + Number(row.cost ?? 0), 0))}원</p>
-      <p className="text-sm">계좌 수납 {won(entries.reduce((sum, row) => sum + Number(row.bank ?? 0), 0))}원
-        {entries.some(row => row.bank_jpy) && ` · ${won(entries.reduce((sum, row) => sum + Number(row.bank_jpy ?? 0), 0))}엔`}
-      </p>
       <label className="flex items-center gap-2 text-sm">
         내용
         <select value={kind} onChange={event => setKind(event.target.value)} className="h-9 rounded-md border bg-background px-3">

@@ -792,6 +792,10 @@ export type Database = {
           route_name: string
         }[]
       }
+      personal_sales_report: {
+        Args: { _from: string; _to: string; _kind?: "service" | "care" | "art"; _offset?: number; _preview_staff?: string };
+        Returns: Json;
+      }
       my_route_sales_entries: {
         Args: { _from: string; _to: string; _kind?: "service" | "care" | "art"; _offset?: number; _preview_staff?: string };
         Returns: Database["public"]["Functions"]["admin_sales_entries"]["Returns"];

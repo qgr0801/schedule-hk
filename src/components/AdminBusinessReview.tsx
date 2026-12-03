@@ -1,3 +1,4 @@
+import type { Database } from "@/integrations/supabase/types";
 import { ProductSalesReport } from "@/components/ProductSalesReport";
 import { workMetricLabelsQuery } from "@/components/WorkLog";
 import { WORK_EXTRA_KEYS, WORK_PRIMARY_ITEMS, WORK_CHECK_ITEMS, workMetricLabel } from "@/lib/work-log";
@@ -171,11 +172,11 @@ function SalesRouteFilter({route,onRouteChange,routeOptions}:{
  return <label className="flex items-center gap-2 text-sm"><span className={filterLabelClass}>경로</span><select aria-label="매출 경로" className="h-10 rounded border bg-background px-2" value={route} onChange={e=>onRouteChange(e.target.value)}>{routeOptions.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
 }
 
-function SalesFilters({grouping,kind,setKind,route,onRouteChange,routeOptions,includeArt=false}:{
- grouping:SettlementGrouping;includeArt?:boolean;kind:string;setKind:(kind:string)=>void;route:string;onRouteChange:(route:string)=>void;routeOptions:{value:string;label:string}[];
+function SalesFilters({grouping,kind,setKind,route,onRouteChange,routeOptions,includeArt=false,showRoute=true}:{
+ grouping:SettlementGrouping;includeArt?:boolean;showRoute?:boolean;kind:string;setKind:(kind:string)=>void;route:string;onRouteChange:(route:string)=>void;routeOptions:{value:string;label:string}[];
 }) {
  const filterLabelClass = buttonVariants({ size: "sm", className: "pointer-events-none" });
- return <div className="flex flex-wrap items-end gap-2"><label className="flex items-center gap-2 text-sm"><span className={filterLabelClass}>내용</span><select aria-label="매출 내용" className="h-10 rounded border bg-background px-2" value={kind} onChange={e=>setKind(e.target.value)}>{grouping==="route"&&<option value="">{includeArt?"전체":"시술·관리 전체"}</option>}{(grouping==="route"||grouping==="service")&&<option value="service">시술</option>}{(grouping==="route"||grouping==="care")&&<option value="care">관리</option>}{includeArt&&(grouping==="route"||grouping==="art")&&<option value="art">아트</option>}</select></label><SalesRouteFilter {...{route,onRouteChange,routeOptions}}/></div>;
+ return <div className="flex flex-wrap items-end gap-2"><label className="flex items-center gap-2 text-sm"><span className={filterLabelClass}>내용</span><select aria-label="매출 내용" className="h-10 rounded border bg-background px-2" value={kind} onChange={e=>setKind(e.target.value)}>{grouping==="route"&&<option value="">{includeArt?"전체":"시술·관리 전체"}</option>}{(grouping==="route"||grouping==="service")&&<option value="service">시술</option>}{(grouping==="route"||grouping==="care")&&<option value="care">관리</option>}{includeArt&&(grouping==="route"||grouping==="art")&&<option value="art">아트</option>}</select></label>{showRoute&&<SalesRouteFilter {...{route,onRouteChange,routeOptions}}/>}</div>;
 }
 
 export function PerformanceReview() {
@@ -186,20 +187,20 @@ export function PerformanceReview() {
  const [kind,setKind]=useState("");
  const [route,setRoute]=useState("");
  const allowed=me?.role==="admin"||me?.role==="internal";
- const {data:routes,error:routesError}=useQuery({...bookingRoutesQuery,enabled:allowed});
+ const {data:routes,error:routesError}=useQuery({...bookingRoutesQuery,enabled:me?.role==="admin"});
  if(!allowed)return null;
  const routeOptions=[{value:"",label:"전체 경로"},{value:"unassigned",label:"미지정"},...(routes??[]).map(item=>({value:item.id,label:item.name}))];
  const valid=!!from&&!!to&&from<=to;
  return <section className="space-y-4">
-  <h2 className="text-xl font-semibold">성과</h2>
+  <h2 className="text-xl font-semibold">{me.role==="internal"?"내 성과 · 본인 등록":"성과"}</h2>
   <form className="flex flex-wrap items-end gap-3" onSubmit={event=>{event.preventDefault();if(valid)setPeriod({from,to});}}>
    <label className="grid gap-1 text-sm">시작일<Input type="date" required value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
    <label className="grid gap-1 text-sm">종료일<Input type="date" required value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
    <Button type="submit" disabled={!valid}>기간 조회</Button>
   </form>
-  <SalesFilters grouping="route" includeArt {...{kind,setKind,route,routeOptions}} onRouteChange={setRoute}/>
+  <SalesFilters grouping="route" showRoute={me.role==="admin"} includeArt {...{kind,setKind,route,routeOptions}} onRouteChange={setRoute}/>
   {routesError&&<p role="alert">경로를 불러오지 못했습니다.</p>}
-  <SalesEntries key={JSON.stringify([period,route,kind,me.role])} {...{period,route,kind}} scope="settlement" hideTotal/>
+  <SalesEntries key={JSON.stringify([period,route,kind,me.role])} {...{period,route,kind}} scope="settlement" hideTotal routeStaff={me.role==="internal"?me.id:undefined} readOnly={me.role==="internal"}/>
  </section>;
 }
 
@@ -214,24 +215,32 @@ export function SalesEntries({period,scope,route="",category="",kind="",hideTota
    _from:period.from,_to:period.to,_offset:page*30,
    ...(contentKind ? {_kind:contentKind} : {}),
   } as const;
-  const {data,error}=routeStaff
-   ? await supabase.rpc("my_route_sales_entries", {...args, ...(previewStaff ? {_preview_staff:previewStaff} : {})})
-   : await supabase.rpc("admin_sales_entries",{
+  if (routeStaff) {
+   const {data,error}=await supabase.rpc("personal_sales_report", {...args, ...(previewStaff ? {_preview_staff:previewStaff} : {})});
+   if(error)throw error;
+   return data as unknown as {entries:Database["public"]["Functions"]["admin_sales_entries"]["Returns"];total:number;bank:number;bank_jpy:number};
+  }
+  const {data,error}=await supabase.rpc("admin_sales_entries",{
      ...args,_scope:hideTotal?"performance":scope,
      ...(previewStaff ? {_preview_staff:previewStaff} : routeArgs(route)),
      ...(category?{_category:category}:{}),
    });
   if(error)throw error;
-  return data;
+  return {entries:data,total:null,bank:0,bank_jpy:0};
  }});
  return <section className="space-y-3">
+  {!previewStaff && entries.data?.total != null && <>
+   <p className="text-sm text-muted-foreground">{period.from} ~ {period.to} · 결제일 기준</p>
+   <p className="font-semibold">매출 합계 (수납(원) 기준) {won(entries.data.total)}원</p>
+   <p className="text-sm">계좌 수납 {won(entries.data.bank)}원{entries.data.bank_jpy > 0 && ` · ${won(entries.data.bank_jpy)}엔`}</p>
+  </>}
   <p className="text-sm text-muted-foreground">결제일 기준 매출 상세</p>
   {entries.isPending&&<p>상세 내역을 불러오는 중입니다.</p>}
   {entries.error&&<p role="alert">매출 상세 내역을 불러오지 못했습니다.</p>}
-  {entries.data?.length===0&&<p>조회 기간에 매출 상세 내역이 없습니다.</p>}
-  {entries.data&&entries.data.length>0&&<div className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm">
+  {entries.data?.entries.length===0&&<p>조회 기간에 매출 상세 내역이 없습니다.</p>}
+  {entries.data&&entries.data.entries.length>0&&<div className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm">
    <thead className="bg-muted"><tr>{scope==="settlement"&&<th scope="col" className="w-12 p-2 text-center">NO</th>}{["결제일","고객 이름",...(scope==="category"?["고객구분"]:[]),"경로","시술 내용","관리 내용",...(scope==="settlement"?["아트 내용"]:[]),...(showMemo?[scope==="category"?"제품·메모":"메모"]:[]),...(scope==="settlement"?["수납(원)"]:[]),"수납 방법"].map(label=><th key={label} className={label==="수납(원)"||label==="수납 방법"?"p-2 text-right":"p-2 text-left"}>{label}</th>)}</tr></thead>
-   <tbody>{entries.data.map((entry,index)=>{
+   <tbody>{entries.data.entries.map((entry,index)=>{
     const lines=entry.payment_rows as unknown as PaymentLine[];
     return <tr key={entry.entry_id} className="border-b align-top">
      {scope==="settlement"&&<td className="p-2 text-center tabular-nums">{page*30+index+1}</td>}
@@ -252,7 +261,7 @@ export function SalesEntries({period,scope,route="",category="",kind="",hideTota
     </tr>;
    })}</tbody>
   </table></div>}
-  <DetailPages page={page} setPage={setPage} count={entries.data?.length} busy={entries.isFetching}/>
+  <DetailPages page={page} setPage={setPage} count={entries.data?.entries.length} busy={entries.isFetching}/>
  </section>;
 }
 

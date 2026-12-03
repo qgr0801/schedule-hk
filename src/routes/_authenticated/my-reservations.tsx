@@ -5,6 +5,7 @@ import { ko } from "date-fns/locale";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader, Panel, StatusBadge } from "@/components/PageHeader";
+import { PerformanceReview } from "@/components/AdminBusinessReview";
 import { ExternalPerformance } from "@/components/ExternalPerformance";
 import { ReservationDialog } from "@/components/ReservationDialog";
 import { meQuery, profilesQuery, type Reservation } from "@/lib/app";
@@ -23,7 +24,8 @@ type LinkedReservation = Database["public"]["Functions"]["my_linked_route_reserv
 function MyReservations() {
   const { data: me } = useQuery(meQuery);
   const admin = me?.active && me.role === "admin";
-  const canFilterRoutes = !!me?.active && (me.role === "admin" || me.role === "internal");
+  const canFilterRoutes = !!admin;
+  const internal = !!me?.active && me.role === "internal";
   const [previewId, setPreviewId] = useState("");
   const [routeId, setRouteId] = useState("");
   const { data: routes, error: routesError } = useQuery({ ...bookingRoutesQuery, enabled: canFilterRoutes });
@@ -117,11 +119,11 @@ function MyReservations() {
         </label>}
         {admin && external.error && <p role="alert">외부 직원 목록을 불러오지 못했습니다.</p>}
       </div>}
-      {(me?.role === "external" || preview) && <div className="mb-4 flex gap-2">
+      {(internal || isExternal || preview) && <div className="mb-4 flex gap-2">
         <button type="button" aria-pressed={view === "reservations"} className="rounded-md border px-4 py-2 text-sm aria-pressed:bg-primary aria-pressed:text-primary-foreground" onClick={() => setView("reservations")}>예약 목록</button>
         <button type="button" aria-pressed={view === "performance"} className="rounded-md border px-4 py-2 text-sm aria-pressed:bg-primary aria-pressed:text-primary-foreground" onClick={() => setView("performance")}>내 성과</button>
       </div>}
-      {view === "performance" && owner && (me?.role === "external" || preview) ? <Panel>{preview && links.isPending ? <p role="status">연결 경로를 불러오는 중입니다.</p>
+      {view === "performance" && owner && (internal || isExternal || preview) ? <Panel>{internal ? <PerformanceReview /> : preview && links.isPending ? <p role="status">연결 경로를 불러오는 중입니다.</p>
         : preview && links.error ? <p role="alert">연결 경로를 불러오지 못했습니다.</p>
         : preview && !linkedRoute ? <p>연결된 정산 경로가 없습니다.</p>
         : <ExternalPerformance key={owner} staffId={owner} preview={!!preview} />}</Panel> : <>
