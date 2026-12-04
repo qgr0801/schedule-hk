@@ -141,7 +141,6 @@ function RouteCollections({period,grouping,route,onRouteChange,routeOptions,cate
   <div className="flex flex-wrap items-center justify-between gap-2">
    <h3 className="text-lg font-semibold">매출·정산</h3>
    {report.data && <div className="ml-auto text-right">
-     <p className="font-semibold">매출 합계 (수납(원) 기준) {totals(rows,"cost")}원</p>
      <p className="text-sm">계좌 수납 {totals(rows,"bank")}원{rows.some(row => Number(row.bank_jpy)) && ` · ${totals(rows,"bank_jpy")}엔`}</p>
    </div>}
   </div>
@@ -187,7 +186,7 @@ export function PerformanceReview() {
  const [kind,setKind]=useState("");
  const [route,setRoute]=useState("");
  const allowed=me?.role==="admin"||me?.role==="internal";
- const {data:routes,error:routesError}=useQuery({...bookingRoutesQuery,enabled:me?.role==="admin"});
+ const {data:routes,error:routesError}=useQuery({...bookingRoutesQuery,enabled:allowed});
  if(!allowed)return null;
  const routeOptions=[{value:"",label:"전체 경로"},{value:"unassigned",label:"미지정"},...(routes??[]).map(item=>({value:item.id,label:item.name}))];
  const valid=!!from&&!!to&&from<=to;
@@ -198,7 +197,7 @@ export function PerformanceReview() {
    <label className="grid gap-1 text-sm">종료일<Input type="date" required value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
    <Button type="submit" disabled={!valid}>기간 조회</Button>
   </form>
-  <SalesFilters grouping="route" showRoute={me.role==="admin"} includeArt {...{kind,setKind,route,routeOptions}} onRouteChange={setRoute}/>
+  <SalesFilters grouping="route" includeArt {...{kind,setKind,route,routeOptions}} onRouteChange={setRoute}/>
   {routesError&&<p role="alert">경로를 불러오지 못했습니다.</p>}
   <SalesEntries key={JSON.stringify([period,route,kind,me.role])} {...{period,route,kind}} scope="settlement" hideTotal routeStaff={me.role==="internal"?me.id:undefined} readOnly={me.role==="internal"}/>
  </section>;
@@ -216,7 +215,7 @@ export function SalesEntries({period,scope,route="",category="",kind="",hideTota
    ...(contentKind ? {_kind:contentKind} : {}),
   } as const;
   if (routeStaff) {
-   const {data,error}=await supabase.rpc("personal_sales_report", {...args, ...(previewStaff ? {_preview_staff:previewStaff} : {})});
+   const {data,error}=await supabase.rpc("personal_sales_report_by_route", {...args, ...routeArgs(route), ...(previewStaff ? {_preview_staff:previewStaff} : {})});
    if(error)throw error;
    return data as unknown as {entries:Database["public"]["Functions"]["admin_sales_entries"]["Returns"];total:number;bank:number;bank_jpy:number};
   }
