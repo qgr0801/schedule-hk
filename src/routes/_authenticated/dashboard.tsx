@@ -31,6 +31,7 @@ function Dashboard() {
     queryFn: async () => {
       const { data, error } = await supabase.from("reservations").select("*")
         .gte("start_at", startOfDay(day).toISOString())
+        .neq("status", "cancelled")
         .lte("start_at", endOfDay(day).toISOString()).order("start_at");
       if (error) throw error;
       return data;
