@@ -141,14 +141,34 @@ function RouteCollections({period,grouping,route,onRouteChange,routeOptions,cate
   <div className="flex flex-wrap items-center justify-between gap-2">
    <h3 className="text-lg font-semibold">매출·정산</h3>
    {report.data && <div className="ml-auto text-right">
-     {(route || kind || category) && <>
-      <p className="font-semibold">선택 조건 매출 합계 (수납(원) 기준) {totals(rows,"cost")}원</p>
-      {!category && <p className="text-sm">정산 {totals(rows,"amount")}원 · 정산완료 {totals(rows,"completed")}원</p>}
-     </>}
+     <p className="font-semibold">{route || kind || category ? "선택 조건" : "전체"} 매출 합계 (수납(원) 기준) {totals(rows,"cost")}원</p>
+     {!category && <p className="text-sm">정산 {totals(rows,"amount")}원 · 정산완료 {totals(rows,"completed")}원</p>}
      <p className="text-sm">계좌 수납 {totals(rows,"bank")}원{rows.some(row => Number(row.bank_jpy)) && ` · ${totals(rows,"bank_jpy")}엔`}</p>
    </div>}
   </div>
   <SalesFilters includeArt {...{grouping,kind,setKind,route,onRouteChange,routeOptions}}/>
+  {!category && <details className="rounded-lg border p-3">
+   <summary className="cursor-pointer font-medium">정산 · 항목별 합계</summary>
+   {report.isPending && <p className="mt-3 text-sm">정산을 불러오는 중입니다.</p>}
+   {report.error && <p className="mt-3 text-sm" role="alert">정산을 불러오지 못했습니다.</p>}
+   {report.data && <table className="mt-3 w-full text-sm tabular-nums">
+    <thead className="bg-muted"><tr>
+     <th scope="col" className="p-2 text-left">구분</th>
+     <th scope="col" className="p-2 text-right">매출(원)</th>
+     <th scope="col" className="p-2 text-right">정산(원)</th>
+     <th scope="col" className="p-2 text-right">정산완료(원)</th>
+    </tr></thead>
+    <tbody>{PAYMENT_KINDS.filter(([key])=>key!=="product" && (!kind || key===kind)).map(([key,label])=>{
+     const subtotal=rows.filter(row=>row.kind===key);
+     return <tr key={key} className="border-b">
+      <th scope="row" className="p-2 text-left">{label}</th>
+      <td className="p-2 text-right">{totals(subtotal,"cost")}</td>
+      <td className="p-2 text-right">{totals(subtotal,"amount")}</td>
+      <td className="p-2 text-right">{totals(subtotal,"completed")}</td>
+     </tr>;
+    })}</tbody>
+   </table>}
+  </details>}
   <SalesEntries key={JSON.stringify([period,kind,route,category])} period={period} scope="settlement" route={route} category={category} kind={kind}/>
   <details className="rounded-lg border p-3"><summary className="cursor-pointer font-medium">합계 · 경로 및 시술/관리/아트별</summary><div className="mt-3 space-y-3"><div className="flex flex-wrap items-end gap-2">{!category&&<Button type="button" variant="outline" onClick={()=>setEditing(null)}>정산 기록 추가</Button>}</div><p className="text-xs text-muted-foreground">{category?"수납은 선택한 고객구분의 결제일 기준입니다.":"수납은 결제일 기준 자동 집계입니다. 정산·정산완료(원)·메모는 직접 저장하며, 선택한 시작일·종료일이 같은 기간의 기록을 표시합니다."}</p>
  {report.error&&<p role="alert">경로별 내역을 불러오지 못했습니다.</p>}{report.isPending&&<p>정산을 불러오는 중입니다.</p>}<div className="overflow-x-auto"><table className="w-full min-w-[1050px] text-sm"><thead className="bg-muted"><tr>{["경로","구분","매출(원)","원화 결제(원)",...(category?[]:["정산(원)","정산완료(원)","메모","작성"])].map(t=><th key={t} className={["매출(원)","수납(원)","정산(원)","정산완료(원)"].includes(t)?"p-2 text-right":"p-2 text-left"}>{t}</th>)}</tr></thead><tbody>{orderedRows.map((r,index)=><Fragment key={`${r.route_id??"none"}-${r.kind}`}>{grouping!=="route"&&orderedRows[index-1]?.kind!==r.kind&&<tr className="bg-muted/60"><th colSpan={2} className="p-2 text-left">{PAYMENT_KINDS.find(([key])=>key===r.kind)?.[1]} 소계</th>{amountKeys.map(k=><td key={k} className="p-2 text-right">{totals(rows.filter(item=>item.kind===r.kind),k)}</td>)}{!category&&<td colSpan={2}/>}</tr>}<tr key={`${r.route_id??"none"}-${r.kind}`} className="border-b align-top"><td className="p-2">{r.route_name}</td><td className="p-2">{PAYMENT_KINDS.find(([key])=>key===r.kind)?.[1]}</td><td className="p-2 text-right">{won(r.cost??0)}</td><td className="p-2 text-right">{won(r.collected)}{(Number(r.jpy)>0||Number(r.usd)>0||Number(r.cny)>0)&&<p className="text-xs text-muted-foreground">엔 {won(r.jpy)} / 달러 {won(r.usd)} / 위엔 {won(r.cny)}</p>}</td>{!category&&<><td className="p-2 text-right">{won(r.amount)}</td><td className="p-2 text-right">{won(r.completed)}</td><td className="max-w-64 whitespace-pre-wrap p-2">{r.memo||"—"}</td><td className="p-2"><Button type="button" variant="outline" size="sm" onClick={()=>setEditing(r)}>수정</Button></td></>}</tr></Fragment>)}<tr className="bg-muted font-semibold"><th className="p-2" colSpan={2}>합계</th>{amountKeys.map(k=><td key={k} className="p-2 text-right">{totals(rows,k)}{k==="collected"&&rows.some(r=>Number(r.jpy)||Number(r.usd)||Number(r.cny))&&<p className="text-xs">엔 {totals(rows,"jpy")} / 달러 {totals(rows,"usd")} / 위엔 {totals(rows,"cny")}</p>}</td>)}{!category&&<td colSpan={2}/>}</tr></tbody></table></div>{report.data&&rows.length===0&&<p>해당 기간에 내역이 없습니다.</p>}{editing!==undefined&&<SettlementEditor period={period} row={editing} defaultKind={kind||"service"} onClose={()=>setEditing(undefined)}/>}</div></details></section>;
