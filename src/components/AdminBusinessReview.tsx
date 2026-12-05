@@ -65,13 +65,13 @@ export function AdminBusinessReview(){
    <div role="group" aria-label="매출 조회 구분" className="flex flex-wrap gap-1">
     {salesViews.map(([view,label])=>{
      const inSales=tab==="sales"||tab==="settlements";
-     const active=view==="category"?tab==="sales"||(inSales&&!!category):
+     const active=view==="category"?inSales&&!!category:
       view==="route"?inSales&&(!!route||(tab==="settlements"&&salesView==="route")):
       tab==="settlements"&&salesView===view&&!(view==="all"&&(route||category));
      const activate=()=>{
       ensurePeriod();
       const preserveKind=tab==="settlements"&&(salesView==="service"||salesView==="care"||salesView==="art");
-      if(view==="category"){if(!preserveKind)setTab("sales");return;}
+      if(view==="category"){setTab("settlements");return;}
       if(view==="all"){setRoute("");setCategory("");}
       if(view!=="route"||!preserveKind)setSalesView(view);
       setTab("settlements");
@@ -141,7 +141,10 @@ function RouteCollections({period,grouping,route,onRouteChange,routeOptions,cate
   <div className="flex flex-wrap items-center justify-between gap-2">
    <h3 className="text-lg font-semibold">매출·정산</h3>
    {report.data && <div className="ml-auto text-right">
-     {route && <p className="font-semibold">경로별 총매출 (수납(원) 기준) {totals(rows,"cost")}원</p>}
+     {(route || kind || category) && <>
+      <p className="font-semibold">선택 조건 매출 합계 (수납(원) 기준) {totals(rows,"cost")}원</p>
+      {!category && <p className="text-sm">정산 {totals(rows,"amount")}원 · 정산완료 {totals(rows,"completed")}원</p>}
+     </>}
      <p className="text-sm">계좌 수납 {totals(rows,"bank")}원{rows.some(row => Number(row.bank_jpy)) && ` · ${totals(rows,"bank_jpy")}엔`}</p>
    </div>}
   </div>
