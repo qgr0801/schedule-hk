@@ -202,13 +202,14 @@ function SalesFilters({grouping,kind,setKind,route,onRouteChange,routeOptions,in
  return <div className="flex flex-wrap items-end gap-2"><label className="flex items-center gap-2 text-sm"><span className={filterLabelClass}>내용</span><select aria-label="매출 내용" className="h-10 rounded border bg-background px-2" value={kind} onChange={e=>setKind(e.target.value)}>{grouping==="route"&&<option value="">{includeArt?"전체":"시술·관리 전체"}</option>}{(grouping==="route"||grouping==="service")&&<option value="service">시술</option>}{(grouping==="route"||grouping==="care")&&<option value="care">관리</option>}{includeArt&&(grouping==="route"||grouping==="art")&&<option value="art">아트</option>}</select></label>{showRoute&&<SalesRouteFilter {...{route,onRouteChange,routeOptions}}/>}</div>;
 }
 
-export function PerformanceReview() {
+export function PerformanceReview({ selectedRoute, initialPeriod }: { selectedRoute?: string; initialPeriod?: ReviewPeriod } = {}) {
  const {data:me}=useQuery(meQuery);
- const [from,setFrom]=useState(()=>format(startOfMonth(new Date()),"yyyy-MM-dd"));
- const [to,setTo]=useState(()=>format(new Date(),"yyyy-MM-dd"));
+ const [from,setFrom]=useState(()=>initialPeriod?.from || format(startOfMonth(new Date()),"yyyy-MM-dd"));
+ const [to,setTo]=useState(()=>initialPeriod?.to || format(new Date(),"yyyy-MM-dd"));
  const [period,setPeriod]=useState<ReviewPeriod>({from,to});
  const [kind,setKind]=useState("");
- const [route,setRoute]=useState("");
+ const [routeChoice,setRoute]=useState("");
+ const route=selectedRoute ?? routeChoice;
  const allowed=me?.role==="admin"||me?.role==="internal";
  const {data:routes,error:routesError}=useQuery({...bookingRoutesQuery,enabled:allowed});
  if(!allowed)return null;
@@ -221,17 +222,26 @@ export function PerformanceReview() {
    <label className="grid gap-1 text-sm">종료일<Input type="date" required value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
    <Button type="submit" disabled={!valid}>기간 조회</Button>
   </form>
-  <SalesFilters grouping="route" includeArt {...{kind,setKind,route,routeOptions}} onRouteChange={setRoute}/>
+  {selectedRoute===undefined && <SalesFilters grouping="route" includeArt {...{kind,setKind,route,routeOptions}} onRouteChange={setRoute}/>}
   {routesError&&<p role="alert">경로를 불러오지 못했습니다.</p>}
-  <SalesEntries key={JSON.stringify([period,route,kind,me.role])} {...{period,route,kind}} scope="settlement" hideTotal routeStaff={me.role==="internal"?me.id:undefined} readOnly={me.role==="internal"}/>
+  <SalesEntries key={JSON.stringify([period,route,kind,me.role])} {...{period,route,kind}} scope="settlement" hideTotal routeStaff={me.role==="internal"?me.id:undefined} readOnly={me.role==="internal"} compact={selectedRoute!==undefined} adminTotal={me.role==="admin" && selectedRoute!==undefined}/>
  </section>;
 }
 
-export function SalesEntries({period,scope,route="",category="",kind="",hideTotal=false,readOnly=false,previewStaff,routeStaff}:{
- period:ReviewPeriod;scope:"category"|"settlement";route?:string;category?:string;kind?:string;hideTotal?:boolean;readOnly?:boolean;previewStaff?:string | undefined;routeStaff?:string | undefined;
+export function SalesEntries({period,scope,route="",category="",kind="",hideTotal=false,readOnly=false,previewStaff,routeStaff,compact=false,adminTotal=false}:{
+ period:ReviewPeriod;scope:"category"|"settlement";route?:string;category?:string;kind?:string;hideTotal?:boolean;readOnly?:boolean;previewStaff?:string | undefined;routeStaff?:string | undefined;compact?:boolean;adminTotal?:boolean;
 }) {
  const [page,setPage]=useState(0);
- const showMemo = !previewStaff && !routeStaff;
+ const showMemo = !compact && !previewStaff && !routeStaff;
+ const totals=useQuery({
+  queryKey:["admin-route-collections",period,route,kind,category],
+  enabled:adminTotal,
+  queryFn:async()=>{
+   const {data,error}=await supabase.rpc("admin_filtered_collections",{_from:period.from,_to:period.to,...routeArgs(route),...(kind?{_kind:kind}:{}),...(category?{_category:category}:{})});
+   if(error)throw error;
+   return data as unknown as SettlementReview[];
+  },
+ });
  const entries=useQuery({queryKey:["admin-sales-entries",period,scope,hideTotal,route,category,kind,page,previewStaff,routeStaff],queryFn:async()=>{
   const contentKind = kind==="service" ? "service" : kind==="care" ? "care" : scope==="settlement"&&kind==="art" ? "art" : null;
   const args: { _from: string; _to: string; _offset: number; _kind?: "service" | "care" | "art" } = {
@@ -252,6 +262,9 @@ export function SalesEntries({period,scope,route="",category="",kind="",hideTota
   return {entries:data,total:null,bank:0,bank_jpy:0};
  }});
  return <section className="space-y-3">
+  {adminTotal && totals.isPending && <p role="status">총매출을 불러오는 중입니다.</p>}
+  {adminTotal && totals.error && <p role="alert">총매출을 불러오지 못했습니다.</p>}
+  {adminTotal && totals.data && <p className="font-semibold">총매출 (수납(원) 기준) {won(totals.data.reduce((sum,row)=>sum+Number(row.cost??0),0))}원</p>}
   {!previewStaff && entries.data?.total != null && <>
    <p className="text-sm text-muted-foreground">{period.from} ~ {period.to} · 결제일 기준</p>
    <p className="font-semibold">매출 합계 (수납(원) 기준) {won(entries.data.total)}원</p>
@@ -262,7 +275,7 @@ export function SalesEntries({period,scope,route="",category="",kind="",hideTota
   {entries.error&&<p role="alert">매출 상세 내역을 불러오지 못했습니다.</p>}
   {entries.data?.entries.length===0&&<p>조회 기간에 매출 상세 내역이 없습니다.</p>}
   {entries.data&&entries.data.entries.length>0&&<div className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm">
-   <thead className="bg-muted"><tr>{scope==="settlement"&&<th scope="col" className="w-12 p-2 text-center">NO</th>}{["결제일","고객 이름",...(scope==="category"?["고객구분"]:[]),"경로","시술 내용","관리 내용",...(scope==="settlement"?["아트 내용"]:[]),...(showMemo?[scope==="category"?"제품·메모":"메모"]:[]),...(scope==="settlement"?["수납(원)"]:[]),"수납 방법"].map(label=><th key={label} className={label==="수납(원)"||label==="수납 방법"?"p-2 text-right":"p-2 text-left"}>{label}</th>)}</tr></thead>
+   <thead className="bg-muted"><tr>{scope==="settlement"&&<th scope="col" className="w-12 p-2 text-center">NO</th>}{["결제일","고객 이름",...(scope==="category"?["고객구분"]:[]),"경로","시술 내용","관리 내용",...(scope==="settlement"?["아트 내용"]:[]),...(showMemo?[scope==="category"?"제품·메모":"메모"]:[]),...(scope==="settlement"?["수납(원)"]:[]),...(!compact?["수납 방법"]:[])].map(label=><th key={label} className={label==="수납(원)"||label==="수납 방법"?"p-2 text-right":"p-2 text-left"}>{label}</th>)}</tr></thead>
    <tbody>{entries.data.entries.map((entry,index)=>{
     const lines=entry.payment_rows as unknown as PaymentLine[];
     return <tr key={entry.entry_id} className="border-b align-top">
@@ -278,9 +291,9 @@ export function SalesEntries({period,scope,route="",category="",kind="",hideTota
       {entry.payment_memo&&<p className="text-muted-foreground">{entry.payment_memo}</p>}
      </td>}
      {scope==="settlement"&&<td className="whitespace-nowrap p-2 text-right tabular-nums">{won(lines.reduce((sum,line)=>sum+Number(line.cost??0),0))}원</td>}
-     <td className="p-2 text-right tabular-nums">{!hideTotal&&lines.some(line=>Number(line.card)||Number(line.bank)||Number(line.krw))&&<p className="font-medium">원화 결제 소계 {won(collectedKrw(lines as unknown as Record<string,unknown>[]))}원</p>}
+     {!compact&&<td className="p-2 text-right tabular-nums">{!hideTotal&&lines.some(line=>Number(line.card)||Number(line.bank)||Number(line.krw))&&<p className="font-medium">원화 결제 소계 {won(collectedKrw(lines as unknown as Record<string,unknown>[]))}원</p>}
       {lines.map((line,i)=><p key={i}>{PAYMENT_KINDS.find(([key])=>key===line.kind)?.[1]} · {MONEY_COLUMNS.filter(([key])=>key!=="cost"&&Number(line[key])).map(([key,label])=>`${label} ${won(line[key])}`).join(" / ")||"수납 없음"}</p>)}
-     </td>
+     </td>}
     </tr>;
    })}</tbody>
   </table></div>}

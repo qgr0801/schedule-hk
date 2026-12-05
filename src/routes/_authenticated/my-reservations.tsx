@@ -102,7 +102,7 @@ function MyReservations() {
       <PageHeader title="내 예약" desc={preview ? `${preview.full_name} · 외부 직원 화면 미리보기` : routeFilter === "all" ? "모든 경로의 예약을 표시합니다." : routeFilter ? "선택한 경로의 예약을 표시합니다." : isExternal ? "내가 등록한 예약과 내 경로에 연결된 예약을 표시합니다." : "내가 등록한 예약만 표시됩니다. 취소된 예약도 이력과 함께 보관됩니다."} />
       {canFilterRoutes && <div className="mb-4 flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-sm">예약 경로별 조회
-          <select value={routeId} disabled={!!preview} onChange={e => setRouteId(e.target.value)} className="h-9 rounded-md border bg-background px-3">
+          <select value={routeId} disabled={!!preview} onChange={e => { setRouteId(e.target.value); setView(e.target.value ? "performance" : "reservations"); }} className="h-9 rounded-md border bg-background px-3">
             <option value="">내가 등록한 예약</option>
             <option value="all">전체 경로</option>
             <option value="unassigned">미지정</option>
@@ -119,11 +119,11 @@ function MyReservations() {
         </label>}
         {admin && external.error && <p role="alert">외부 직원 목록을 불러오지 못했습니다.</p>}
       </div>}
-      {(internal || isExternal || preview) && <div className="mb-4 flex gap-2">
+      {(internal || isExternal || preview || routeFilter) && <div className="mb-4 flex gap-2">
         <button type="button" aria-pressed={view === "reservations"} className="rounded-md border px-4 py-2 text-sm aria-pressed:bg-primary aria-pressed:text-primary-foreground" onClick={() => setView("reservations")}>예약 목록</button>
-        <button type="button" aria-pressed={view === "performance"} className="rounded-md border px-4 py-2 text-sm aria-pressed:bg-primary aria-pressed:text-primary-foreground" onClick={() => setView("performance")}>내 성과</button>
+        <button type="button" aria-pressed={view === "performance"} className="rounded-md border px-4 py-2 text-sm aria-pressed:bg-primary aria-pressed:text-primary-foreground" onClick={() => setView("performance")}>{routeFilter ? "매출 상세" : "내 성과"}</button>
       </div>}
-      {view === "performance" && owner && (internal || isExternal || preview) ? <Panel>{internal ? <PerformanceReview /> : preview && links.isPending ? <p role="status">연결 경로를 불러오는 중입니다.</p>
+      {view === "performance" && owner && (internal || isExternal || preview || routeFilter) ? <Panel>{routeFilter ? <PerformanceReview key={routeFilter} selectedRoute={routeFilter === "all" ? "" : routeFilter} initialPeriod={{ from: period.start, to: period.end }} /> : internal ? <PerformanceReview /> : preview && links.isPending ? <p role="status">연결 경로를 불러오는 중입니다.</p>
         : preview && links.error ? <p role="alert">연결 경로를 불러오지 못했습니다.</p>
         : preview && !linkedRoute ? <p>연결된 정산 경로가 없습니다.</p>
         : <ExternalPerformance key={owner} staffId={owner} preview={!!preview} />}</Panel> : <>

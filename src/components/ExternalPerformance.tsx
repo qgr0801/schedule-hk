@@ -53,7 +53,7 @@ export function ExternalPerformance({ staffId, preview = false }: { staffId: str
         </select>
       </label>
       <SalesEntries key={JSON.stringify([period, kind])} period={period} scope="settlement" kind={kind}
-        routeStaff={staffId} previewStaff={preview ? staffId : undefined} hideTotal readOnly />
+        routeStaff={staffId} previewStaff={preview ? staffId : undefined} hideTotal readOnly compact />
       <h3 className="font-semibold">정산 내역</h3>
       <p className="text-sm text-muted-foreground">관리자가 같은 시작일·종료일로 저장한 정산이 표시됩니다.</p>
       {settlements.length ? <table className="w-full text-sm">
