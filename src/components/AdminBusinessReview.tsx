@@ -216,7 +216,7 @@ export function PerformanceReview({ selectedRoute, initialPeriod }: { selectedRo
  const routeOptions=[{value:"",label:"전체 경로"},{value:"unassigned",label:"미지정"},...(routes??[]).map(item=>({value:item.id,label:item.name}))];
  const valid=!!from&&!!to&&from<=to;
  return <section className="space-y-4">
-  <h2 className="text-xl font-semibold">{me.role==="internal"?"내 성과 · 본인 등록":"성과"}</h2>
+  <h2 className="text-xl font-semibold">{selectedRoute!==undefined?"매출 상세":me.role==="internal"?"내 성과 · 본인 등록":"성과"}</h2>
   <form className="flex flex-wrap items-end gap-3" onSubmit={event=>{event.preventDefault();if(valid)setPeriod({from,to});}}>
    <label className="grid gap-1 text-sm">시작일<Input type="date" required value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
    <label className="grid gap-1 text-sm">종료일<Input type="date" required value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
@@ -224,12 +224,12 @@ export function PerformanceReview({ selectedRoute, initialPeriod }: { selectedRo
   </form>
   {selectedRoute===undefined && <SalesFilters grouping="route" includeArt {...{kind,setKind,route,routeOptions}} onRouteChange={setRoute}/>}
   {routesError&&<p role="alert">경로를 불러오지 못했습니다.</p>}
-  <SalesEntries key={JSON.stringify([period,route,kind,me.role])} {...{period,route,kind}} scope="settlement" hideTotal routeStaff={me.role==="internal"?me.id:undefined} readOnly={me.role==="internal"} compact={selectedRoute!==undefined} adminTotal={me.role==="admin" && selectedRoute!==undefined}/>
+  <SalesEntries key={JSON.stringify([period,route,kind,me.role])} {...{period,route,kind}} scope="settlement" hideTotal routeStaff={me.role==="internal" && selectedRoute===undefined?me.id:undefined} routeDetails={me.role==="internal" && selectedRoute!==undefined} readOnly={me.role==="internal"} compact={selectedRoute!==undefined} adminTotal={me.role==="admin" && selectedRoute!==undefined}/>
  </section>;
 }
 
-export function SalesEntries({period,scope,route="",category="",kind="",hideTotal=false,readOnly=false,previewStaff,routeStaff,compact=false,adminTotal=false}:{
- period:ReviewPeriod;scope:"category"|"settlement";route?:string;category?:string;kind?:string;hideTotal?:boolean;readOnly?:boolean;previewStaff?:string | undefined;routeStaff?:string | undefined;compact?:boolean;adminTotal?:boolean;
+export function SalesEntries({period,scope,route="",category="",kind="",hideTotal=false,readOnly=false,previewStaff,routeStaff,compact=false,adminTotal=false,routeDetails=false}:{
+ period:ReviewPeriod;scope:"category"|"settlement";route?:string;category?:string;kind?:string;hideTotal?:boolean;readOnly?:boolean;previewStaff?:string | undefined;routeStaff?:string | undefined;compact?:boolean;adminTotal?:boolean;routeDetails?:boolean;
 }) {
  const [page,setPage]=useState(0);
  const showMemo = !compact && !previewStaff && !routeStaff;
@@ -242,7 +242,7 @@ export function SalesEntries({period,scope,route="",category="",kind="",hideTota
    return data as unknown as SettlementReview[];
   },
  });
- const entries=useQuery({queryKey:["admin-sales-entries",period,scope,hideTotal,route,category,kind,page,previewStaff,routeStaff],queryFn:async()=>{
+ const entries=useQuery({queryKey:["admin-sales-entries",period,scope,hideTotal,route,category,kind,page,previewStaff,routeStaff,routeDetails],queryFn:async()=>{
   const contentKind = kind==="service" ? "service" : kind==="care" ? "care" : scope==="settlement"&&kind==="art" ? "art" : null;
   const args: { _from: string; _to: string; _offset: number; _kind?: "service" | "care" | "art" } = {
    _from:period.from,_to:period.to,_offset:page*30,
@@ -254,7 +254,7 @@ export function SalesEntries({period,scope,route="",category="",kind="",hideTota
    return data as unknown as {entries:Database["public"]["Functions"]["admin_sales_entries"]["Returns"];total:number;bank:number;bank_jpy:number};
   }
   const {data,error}=await supabase.rpc("admin_sales_entries",{
-     ...args,_scope:hideTotal?"performance":scope,
+     ...args,_scope:routeDetails?"route_details":hideTotal?"performance":scope,
      ...(previewStaff ? {_preview_staff:previewStaff} : routeArgs(route)),
      ...(category?{_category:category}:{}),
    });

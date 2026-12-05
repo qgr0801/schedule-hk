@@ -24,10 +24,11 @@ type LinkedReservation = Database["public"]["Functions"]["my_linked_route_reserv
 function MyReservations() {
   const { data: me } = useQuery(meQuery);
   const admin = me?.active && me.role === "admin";
-  const canFilterRoutes = !!admin;
   const internal = !!me?.active && me.role === "internal";
+  const canFilterRoutes = !!admin || internal;
   const [previewId, setPreviewId] = useState("");
-  const [routeId, setRouteId] = useState("");
+  const [selectedRouteId, setRouteId] = useState<string | null>(null);
+  const routeId = selectedRouteId ?? (internal ? "all" : "");
   const { data: routes, error: routesError } = useQuery({ ...bookingRoutesQuery, enabled: canFilterRoutes });
   const { data: staff } = useQuery({ ...profilesQuery, enabled: !!admin });
   const external = useQuery({
