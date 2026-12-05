@@ -228,8 +228,8 @@ export function PerformanceReview({ selectedRoute, initialPeriod }: { selectedRo
  </section>;
 }
 
-export function SalesEntries({period,scope,route="",category="",kind="",hideTotal=false,readOnly=false,previewStaff,routeStaff,compact=false,adminTotal=false,routeDetails=false}:{
- period:ReviewPeriod;scope:"category"|"settlement";route?:string;category?:string;kind?:string;hideTotal?:boolean;readOnly?:boolean;previewStaff?:string | undefined;routeStaff?:string | undefined;compact?:boolean;adminTotal?:boolean;routeDetails?:boolean;
+export function SalesEntries({period,scope,route="",category="",kind="",hideTotal=false,readOnly=false,previewStaff,routeStaff,compact=false,adminTotal=false,routeDetails=false,showPersonalTotals=false}:{
+ period:ReviewPeriod;scope:"category"|"settlement";route?:string;category?:string;kind?:string;hideTotal?:boolean;readOnly?:boolean;previewStaff?:string | undefined;routeStaff?:string | undefined;compact?:boolean;adminTotal?:boolean;routeDetails?:boolean;showPersonalTotals?:boolean;
 }) {
  const [page,setPage]=useState(0);
  const showMemo = !compact && !previewStaff && !routeStaff;
@@ -265,7 +265,7 @@ export function SalesEntries({period,scope,route="",category="",kind="",hideTota
   {adminTotal && totals.isPending && <p role="status">총매출을 불러오는 중입니다.</p>}
   {adminTotal && totals.error && <p role="alert">총매출을 불러오지 못했습니다.</p>}
   {adminTotal && totals.data && <p className="font-semibold">총매출 (수납(원) 기준) {won(totals.data.reduce((sum,row)=>sum+Number(row.cost??0),0))}원</p>}
-  {!previewStaff && entries.data?.total != null && <>
+  {showPersonalTotals && !previewStaff && entries.data?.total != null && <>
    <p className="text-sm text-muted-foreground">{period.from} ~ {period.to} · 결제일 기준</p>
    <p className="font-semibold">매출 합계 (수납(원) 기준) {won(entries.data.total)}원</p>
    <p className="text-sm">계좌 수납 {won(entries.data.bank)}원{entries.data.bank_jpy > 0 && ` · ${won(entries.data.bank_jpy)}엔`}</p>
