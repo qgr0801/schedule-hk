@@ -1,7 +1,7 @@
 import { AppRefreshButton } from "@/components/AppRefreshButton";
 import { createFileRoute, redirect, Outlet, Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, LayoutDashboard, ListChecks, LogOut, PlusCircle, Plus, Users, ClipboardList, CalendarCheck2, Contact, Palette, Lock, MessageSquareWarning, FlaskConical, KeyRound } from "lucide-react";
+import { CalendarDays, LayoutDashboard, ListChecks, LogOut, PlusCircle, Plus, Users, ClipboardList, CalendarCheck2, Contact, Palette, Lock, MessageSquareWarning, FlaskConical, KeyRound, ShieldCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { bookingSettingsQuery, meQuery, ROLE_LABEL } from "@/lib/app";
@@ -22,6 +22,7 @@ const NAV = [
   { key: "calendar", to: "/calendar", label: "캘린더", icon: CalendarDays },
   { key: "reservation_new", to: "/reservations/new", label: "예약 등록", icon: PlusCircle },
   { key: "my_reservations", to: "/my-reservations", label: "내 예약", icon: ListChecks },
+  { key: "admin_operations", to: "/admin/operations", label: "ADMIN", icon: ShieldCheck },
   { key: "attendance", to: "/attendance", label: "WORK", icon: ClipboardList },
   { key: "customers", to: "/customers", label: "고객 관리", icon: Contact },
   { key: "admin_reservations", to: "/admin/reservations", label: "전체 예약", icon: ClipboardList },

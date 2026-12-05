@@ -1,8 +1,8 @@
 import { WorkLog } from "@/components/WorkLog";
-import { AdminBusinessReview, PerformanceReview } from "@/components/AdminBusinessReview";
+import { PerformanceReview } from "@/components/AdminBusinessReview";
 import { ProductInventory } from "@/components/ProductInventory";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { addDays, format, startOfMonth } from "date-fns";
@@ -17,6 +17,9 @@ import { Input } from "@/components/ui/input";
 export const Route = createFileRoute("/_authenticated/attendance")({
   head: () => ({ meta: [{ title: "WORK | Schedule HK" }] }),
   validateSearch: (search: Record<string, unknown>) => ({ tab: search["tab"] === "products" ? "products" : search["tab"] === "admin" ? "admin" : search["tab"] === "performance" ? "performance" : "time" }),
+  beforeLoad: ({ search }) => {
+    if (search.tab === "admin") throw redirect({ to: "/admin/operations", replace: true });
+  },
   component: Work,
 });
 function Work() {
@@ -25,11 +28,10 @@ function Work() {
   const { data: me } = useQuery(meQuery);
   if (me?.role !== "admin" && me?.role !== "internal") return <p>WORK 열람 권한이 없습니다.</p>;
   return <div className="space-y-4"><PageHeader title="WORK" />
-    <Tabs value={tab === "admin" && me?.role !== "admin" ? "time" : tab} onValueChange={(value) => navigate({ search: { tab: value } })}>
-      <TabsList className={`grid w-full ${me?.role === "admin" ? "grid-cols-4" : "grid-cols-3"}`}><TabsTrigger value="time">업무</TabsTrigger><TabsTrigger value="products">제품</TabsTrigger><TabsTrigger value="performance">성과</TabsTrigger>{me?.role === "admin" && <TabsTrigger value="admin">ADMIN</TabsTrigger>}</TabsList>
+    <Tabs value={tab} onValueChange={(value) => navigate({ search: { tab: value } })}>
+      <TabsList className="grid w-full grid-cols-3"><TabsTrigger value="time">업무</TabsTrigger><TabsTrigger value="products">제품</TabsTrigger><TabsTrigger value="performance">성과</TabsTrigger></TabsList>
       <TabsContent value="time"><Tabs defaultValue="timelog" className="space-y-4"><TabsList className="grid w-full grid-cols-2"><TabsTrigger value="timelog">TIME LOG</TabsTrigger><TabsTrigger value="worklog">WORK LOG</TabsTrigger></TabsList><TabsContent value="timelog"><Attendance /></TabsContent><TabsContent value="worklog"><WorkLog /></TabsContent></Tabs></TabsContent>
       <TabsContent value="performance"><Panel><PerformanceReview /></Panel></TabsContent>
-      {me?.role === "admin" && <TabsContent value="admin"><Panel><AdminBusinessReview /></Panel></TabsContent>}
       <TabsContent value="products"><Panel><ProductInventory /></Panel></TabsContent>
     </Tabs>
   </div>;
