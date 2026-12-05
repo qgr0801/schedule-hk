@@ -141,6 +141,7 @@ function RouteCollections({period,grouping,route,onRouteChange,routeOptions,cate
   <div className="flex flex-wrap items-center justify-between gap-2">
    <h3 className="text-lg font-semibold">매출·정산</h3>
    {report.data && <div className="ml-auto text-right">
+     {route && <p className="font-semibold">경로별 총매출 (수납(원) 기준) {totals(rows,"cost")}원</p>}
      <p className="text-sm">계좌 수납 {totals(rows,"bank")}원{rows.some(row => Number(row.bank_jpy)) && ` · ${totals(rows,"bank_jpy")}엔`}</p>
    </div>}
   </div>
