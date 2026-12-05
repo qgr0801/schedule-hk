@@ -212,7 +212,7 @@ export function CustomerDialog({ customer, onClose, onSaved, draggable, onReserv
               ))}
             </div>
           </div>
-          <div className="space-y-1"><Label>메모</Label><Textarea value={memo} maxLength={500} onChange={(e) => setMemo(e.target.value)} /></div>
+          <div className="space-y-1"><Label>메모</Label><Textarea value={memo} onChange={(e) => setMemo(e.target.value)} /></div>
         </fieldset>
         {canEdit ? (
           <Button className="h-11 w-full" disabled={busy} onClick={save}>저장</Button>
@@ -243,7 +243,7 @@ export function CustomerDialog({ customer, onClose, onSaved, draggable, onReserv
               ))}
             </div>
           </div>
-          <div className="space-y-1"><Label>메모</Label><Textarea value={memo} maxLength={500} onChange={(e) => setMemo(e.target.value)} /></div>
+          <div className="space-y-1"><Label>메모</Label><Textarea value={memo} onChange={(e) => setMemo(e.target.value)} /></div>
         </fieldset>
         {(sameName||checkedKey===confirmKey||blockedKey===confirmKey)&&<div role="alert" className="space-y-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           <p>{blockedKey===confirmKey?duplicate:"같은 이름의 고객이 있습니다. 등록된 정보를 비교해 다른 사람인지 확인해 주세요. 생년월일은 아는 경우에만 입력하세요."}</p>
