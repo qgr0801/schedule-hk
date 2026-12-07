@@ -83,7 +83,7 @@ export function MaterialReceipts() {
 
   async function saveReceipt(event: FormEvent) {
     event.preventDefault();
-    if (saving || !date || !supplier || !memo.trim() || !validAmount) return;
+    if (saving || !date || !supplier || !validAmount) return;
     setSaving(true);
     try {
       const { error } = await supabase.from("material_receipts").insert({
@@ -140,8 +140,8 @@ export function MaterialReceipts() {
         </div>
         {suppliers.data?.length === 0 && <p className="text-sm">업체 설정에서 업체명을 먼저 등록해 주세요.</p>}
       </fieldset>
-      <label className="grid gap-1 text-sm">입고 제품 메모
-        <Textarea required maxLength={4000} value={memo} onChange={event => setMemo(event.target.value)}
+      <label className="grid gap-1 text-sm">입고 제품 메모 (선택)
+        <Textarea maxLength={4000} value={memo} onChange={event => setMemo(event.target.value)}
           placeholder="제품명과 수량을 적어 주세요." />
       </label>
       <label className="grid w-fit gap-1 text-sm">입고 금액(원)
@@ -151,7 +151,7 @@ export function MaterialReceipts() {
             if (/^\d{0,12}$/.test(next)) setAmount(next);
           }} />
       </label>
-      <Button disabled={saving || !date || !supplier || !memo.trim() || !validAmount}>입고 기록 저장</Button>
+      <Button disabled={saving || !date || !supplier || !validAmount}>입고 기록 저장</Button>
     </form>
     <form className="flex flex-wrap items-end gap-2 rounded-lg border p-3" onSubmit={event => {
       event.preventDefault();
