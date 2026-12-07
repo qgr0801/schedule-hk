@@ -117,7 +117,34 @@ function Attendance() {
     },
   });
   const filteredEmployee = employees?.find(person => person.id === filter);
-  const staffWithLeave = [...(leaveCounts.data ?? [])].filter(([, days]) => days.size > 0);
+  const extendedMinutes = useQuery({
+    queryKey: ["attendance", "extended-minutes", rangeStart, rangeEnd, filter],
+    enabled: admin && valid,
+    queryFn: async () => {
+      const minutesByEmployee = new Map<string, number>();
+      for (let offset = 0; ; offset += 500) {
+        let query = supabase.from("freelancer_attendance").select("employee_id,start_at,end_at")
+          .eq("work_type", "extended").lt("start_at", rangeEnd).gt("end_at", rangeStart).order("id");
+        if (filter) query = query.eq("employee_id", filter);
+        const { data, error } = await query.range(offset, offset + 499);
+        if (error) throw error;
+        for (const entry of data) {
+          const start = Math.max(Date.parse(entry.start_at), Date.parse(rangeStart));
+          const end = Math.min(Date.parse(entry.end_at), Date.parse(rangeEnd));
+          minutesByEmployee.set(entry.employee_id, (minutesByEmployee.get(entry.employee_id) ?? 0) + (end - start) / 60000);
+        }
+        if (data.length < 500) return minutesByEmployee;
+      }
+    },
+  });
+  const staffWithLeaveOrExtension = new Set([
+    ...[...(leaveCounts.data ?? [])].filter(([, days]) => days.size > 0).map(([name]) => name),
+    ...(employees ?? []).filter(person => extendedMinutes.data?.has(person.id)).map(person => person.name.trim()),
+  ]);
+  const extendedText = (minutes: number) => extendedMinutes.isError
+    ? "연장근무 시간을 불러오지 못했습니다."
+    : extendedMinutes.isPending ? "연장근무 시간을 불러오는 중입니다."
+    : `연장근무는 ${hours(Math.round(minutes))}입니다.`;
   const reset = () => { setId(crypto.randomUUID()); setEmployee(""); setWorkDate(format(new Date(), "yyyy-MM-dd")); setEndDate(format(new Date(), "yyyy-MM-dd")); setStartTime(""); setEndTime(""); setMemo(""); setWorkType(""); setEditing(false); };
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -171,10 +198,12 @@ function Attendance() {
       </div>}
       {valid && leaveCounts.isError && <p role="alert" className="text-sm">캘린더 휴무를 불러오지 못했습니다.</p>}
       {valid && leaveCounts.data && (filteredEmployee
-        ? <p className="text-sm">일요일을 제외한 휴무일은 {leaveCounts.data.get(filteredEmployee.name.trim())?.size ?? 0}일입니다.</p>
-        : staffWithLeave.length === 0 ? <p className="text-sm">일요일을 제외한 휴무일은 0일입니다.</p>
-        : staffWithLeave.map(([name, days]) =>
-          <p key={name} className="text-sm">{name} · 일요일을 제외한 휴무일은 {days.size}일입니다.</p>))}
+        ? <p className="text-sm">일요일을 제외한 휴무일은 {leaveCounts.data.get(filteredEmployee.name.trim())?.size ?? 0}일입니다. {extendedText(extendedMinutes.data?.get(filteredEmployee.id) ?? 0)}</p>
+        : staffWithLeaveOrExtension.size === 0 ? <p className="text-sm">일요일을 제외한 휴무일은 0일입니다. {extendedText(0)}</p>
+        : [...staffWithLeaveOrExtension].map(name => {
+          const employee = employees?.find(person => person.name.trim() === name);
+          return <p key={name} className="text-sm">{name} · 일요일을 제외한 휴무일은 {leaveCounts.data.get(name)?.size ?? 0}일입니다. {extendedText(extendedMinutes.data?.get(employee?.id ?? "") ?? 0)}</p>;
+        }))}
       <p className="text-xs text-muted-foreground">조회 기간에 해당하는 시간만 합산합니다.</p>
       {showDetails && valid && <section id="attendance-details" className="space-y-3">
       {list.isPending && <p>근무 기록을 불러오는 중입니다.</p>}
