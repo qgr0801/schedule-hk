@@ -85,6 +85,12 @@ export type Database = {
         Update: { label?: string }
         Relationships: []
       }
+      attendance_account_links: {
+        Row: { account_id: string; employee_id: string };
+        Insert: { account_id: string; employee_id: string };
+        Update: never;
+        Relationships: [];
+      }
       freelancer_attendance: {
         Row: { id: string; employee_id: string; start_at: string; end_at: string; memo: string; work_type: "internal" | "external" | "ot" | "extended" | null; created_by: string }
         Insert: { id?: string; employee_id: string; start_at: string; end_at: string; memo?: string; work_type?: "internal" | "external" | "ot" | "extended" | null }

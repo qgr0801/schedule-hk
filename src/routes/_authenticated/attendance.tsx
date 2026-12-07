@@ -50,7 +50,21 @@ function Attendance() {
   const { data: employees } = useQuery({ ...employeesQuery, enabled: canView });
   const [from, setFrom] = useState(format(startOfMonth(new Date()), "yyyy-MM-dd"));
   const [to, setTo] = useState(format(new Date(), "yyyy-MM-dd"));
-  const [filter, setFilter] = useState("");
+  const [employeeFilter, setFilter] = useState("");
+  const ownLink = useQuery({
+    queryKey: ["attendance-account-link", me?.id],
+    enabled: me?.role === "internal",
+    queryFn: async () => {
+      const { data, error } = await supabase.from("attendance_account_links").select("employee_id");
+      if (error) throw error;
+      return data;
+    },
+  });
+  const linkedIds = (ownLink.data ?? []).map(link => link.employee_id);
+  const canRead = admin || (me?.role === "internal" && linkedIds.length > 0 && !!employees);
+  const linkedEmployees = (employees ?? []).filter(person => linkedIds.includes(person.id));
+  const filter = admin || linkedIds.includes(employeeFilter) ? employeeFilter
+    : linkedEmployees.find(person => person.name === "새롬실장")?.id ?? linkedEmployees[0]?.id ?? "";
   const [showDetails, setShowDetails] = useState(false);
   const [page, setPage] = useState(0);
   const [id, setId] = useState<string>(() => crypto.randomUUID());
@@ -69,8 +83,8 @@ function Attendance() {
   const rangeStart = valid ? new Date(`${from}T00:00:00+09:00`).toISOString() : "";
   const rangeEnd = valid ? new Date(Date.parse(`${to}T00:00:00+09:00`) + dayMs).toISOString() : "";
   const list = useQuery({
-    queryKey: ["attendance", rangeStart, rangeEnd, filter, page],
-    enabled: admin && valid && showDetails,
+    queryKey: ["attendance", me?.id, rangeStart, rangeEnd, filter, page],
+    enabled: canRead && valid && showDetails,
     queryFn: async () => {
       let q = supabase.from("freelancer_attendance").select("*").lt("start_at", rangeEnd).gt("end_at", rangeStart).order("start_at", { ascending: false }).order("id");
       if (filter) q = q.eq("employee_id", filter);
@@ -80,8 +94,8 @@ function Attendance() {
     },
   });
   const summary = useQuery({
-    queryKey: ["attendance-summary", rangeStart, rangeEnd, filter],
-    enabled: admin && valid,
+    queryKey: ["attendance-summary", me?.id, rangeStart, rangeEnd, filter],
+    enabled: canRead && valid,
     queryFn: async () => {
       const { data, error } = await supabase.rpc("attendance_summary", { _from: rangeStart, _to: rangeEnd, ...(filter ? { _employee: filter } : {}) });
       if (error) throw error;
@@ -90,7 +104,7 @@ function Attendance() {
   });
   const leaveCounts = useQuery({
     queryKey: ["attendance-leave", rangeStart, rangeEnd],
-    enabled: admin && valid,
+    enabled: canRead && valid,
     staleTime: 0,
     queryFn: async () => {
       const daysByName = new Map<string, Set<number>>();
@@ -118,8 +132,8 @@ function Attendance() {
   });
   const filteredEmployee = employees?.find(person => person.id === filter);
   const extendedDays = useQuery({
-    queryKey: ["attendance", "extended-days", rangeStart, rangeEnd, filter],
-    enabled: admin && valid,
+    queryKey: ["attendance", "extended-days", me?.id, rangeStart, rangeEnd, filter],
+    enabled: canRead && valid,
     queryFn: async () => {
       const daysByEmployee = new Map<string, Set<number>>();
       const first = Date.parse(rangeStart);
@@ -184,11 +198,13 @@ function Attendance() {
         <div className="flex gap-2"><Button disabled={busy}>{editing ? "수정 저장" : "등록"}</Button>{editing && <Button type="button" variant="outline" disabled={busy} onClick={reset}>취소</Button>}</div>
       </form>
     </Panel>
-    {admin && <Panel className="space-y-3">
+    {ownLink.isError && <p role="alert">본인 근무기록 연결을 확인하지 못했습니다.</p>}
+    {me?.role === "internal" && ownLink.isSuccess && linkedIds.length === 0 && <p>조회할 수 있는 직원 근무기록이 없습니다.</p>}
+    {canRead && <Panel className="space-y-3">
       <div className="flex flex-wrap items-end gap-2">
         <label className="text-sm">조회 시작일<Input type="date" aria-label="TIME LOG 조회 시작일" value={from} onChange={(e) => { setFrom(e.target.value); setPage(0); }} /></label>
         <label className="text-sm">조회 종료일<Input type="date" aria-label="TIME LOG 조회 종료일" value={to} onChange={(e) => { setTo(e.target.value); setPage(0); }} /></label>
-        <select aria-label="TIME LOG 직원 필터" className="h-10 rounded border bg-background px-2 text-sm" value={filter} onChange={(e) => { setFilter(e.target.value); setPage(0); }}><option value="">전체 직원</option>{employees?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+        <select aria-label="TIME LOG 직원 필터" className="h-10 rounded border bg-background px-2 text-sm" value={filter} onChange={(e) => { setFilter(e.target.value); setPage(0); }}>{admin && <option value="">전체 직원</option>}{(admin ? employees : linkedEmployees)?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
         <Button type="button" variant="outline" aria-expanded={showDetails} aria-controls="attendance-details" disabled={!valid} onClick={() => setShowDetails(open => !open)}>{showDetails ? "상세내용 닫기" : "상세내용"}</Button>
       </div>
       {!valid && <p role="alert">조회 기간을 확인해 주세요.</p>}
@@ -210,8 +226,8 @@ function Attendance() {
       {showDetails && valid && <section id="attendance-details" className="space-y-3">
       {list.isPending && <p>근무 기록을 불러오는 중입니다.</p>}
       <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-sm">
-        <thead><tr><th>직원명</th><th>근무형태</th><th>시작</th><th>종료</th><th>합계(시·분)</th><th>메모</th><th>수정</th></tr></thead>
-        <tbody>{list.data?.map((r) => <tr key={r.id} className="border-b"><td className="py-3">{employees?.find((p) => p.id === r.employee_id)?.name ?? "직원"}</td><td>{r.work_type ? workTypes[r.work_type] : "미지정"}</td><td>{format(new Date(r.start_at), "yyyy.MM.dd HH:mm")}</td><td>{format(new Date(r.end_at), "yyyy.MM.dd HH:mm")}</td><td>{hours((+new Date(r.end_at) - +new Date(r.start_at)) / 60000)}</td><td>{r.memo}</td><td><Button size="sm" variant="outline" onClick={() => { setEditing(true); setId(r.id); setEmployee(r.employee_id); setWorkDate(format(new Date(r.start_at), "yyyy-MM-dd")); setEndDate(format(new Date(r.end_at), "yyyy-MM-dd")); setStartTime(format(new Date(r.start_at), "HH:mm")); setEndTime(format(new Date(r.end_at), "HH:mm")); setMemo(r.memo); setWorkType(r.work_type ?? ""); }}>수정</Button></td></tr>)}</tbody>
+        <thead><tr><th>직원명</th><th>근무형태</th><th>시작</th><th>종료</th><th>합계(시·분)</th><th>메모</th>{admin && <th>수정</th>}</tr></thead>
+        <tbody>{list.data?.map((r) => <tr key={r.id} className="border-b"><td className="py-3">{employees?.find((p) => p.id === r.employee_id)?.name ?? "직원"}</td><td>{r.work_type ? workTypes[r.work_type] : "미지정"}</td><td>{format(new Date(r.start_at), "yyyy.MM.dd HH:mm")}</td><td>{format(new Date(r.end_at), "yyyy.MM.dd HH:mm")}</td><td>{hours((+new Date(r.end_at) - +new Date(r.start_at)) / 60000)}</td><td>{r.memo}</td>{admin && <td><Button size="sm" variant="outline" onClick={() => { setEditing(true); setId(r.id); setEmployee(r.employee_id); setWorkDate(format(new Date(r.start_at), "yyyy-MM-dd")); setEndDate(format(new Date(r.end_at), "yyyy-MM-dd")); setStartTime(format(new Date(r.start_at), "HH:mm")); setEndTime(format(new Date(r.end_at), "HH:mm")); setMemo(r.memo); setWorkType(r.work_type ?? ""); }}>수정</Button></td>}</tr>)}</tbody>
       </table></div>
       {list.data?.length === 0 && <p className="text-sm">해당 기간의 시간 기록이 없습니다.</p>}
       <div className="flex gap-2"><Button variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>이전</Button><Button variant="outline" disabled={list.data?.length !== 30} onClick={() => setPage(page + 1)}>다음</Button></div>
