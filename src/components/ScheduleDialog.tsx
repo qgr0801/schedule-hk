@@ -56,6 +56,7 @@ export function ScheduleDialog({ defaultDate, onClose, existing }: { defaultDate
     toast.success(existing ? "일정을 수정했습니다." : "일정이 등록되었습니다.");
     qc.invalidateQueries({ queryKey: ["calendar"] });
     qc.invalidateQueries({ queryKey: ["dashboard-leaves"] });
+    qc.invalidateQueries({ queryKey: ["attendance-leave"] });
     onClose();
   }
 

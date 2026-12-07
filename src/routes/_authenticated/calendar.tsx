@@ -457,6 +457,7 @@ function CalendarPage() {
                 if (error) { toast.error(dbErrorMessage(error)); return; }
                 qc.invalidateQueries({ queryKey: ["calendar"] });
                 qc.invalidateQueries({ queryKey: ["dashboard-leaves"] });
+                qc.invalidateQueries({ queryKey: ["attendance-leave"] });
                 setSchView(null);
                 toast.success("일정이 삭제되었습니다.");
               }}>일정 삭제</Button>

@@ -5,13 +5,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { addDays, format, startOfMonth } from "date-fns";
+import { format, startOfMonth } from "date-fns";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { meQuery, dbErrorMessage } from "@/lib/app";
 import { employeesQuery } from "@/lib/employees";
 import { PageHeader, Panel } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
+import { scheduleName } from "@/lib/schedules";
 import { Input } from "@/components/ui/input";
 
 export const Route = createFileRoute("/_authenticated/attendance")({
@@ -38,6 +39,9 @@ function Work() {
 }
 const hours = (minutes: number) => `${Math.floor(minutes / 60)}시간 ${Math.round(minutes % 60)}분`;
 
+const workTypes = { internal: "내부", external: "외부", ot: "OT", extended: "연장근무" } as const;
+const dayMs = 86_400_000;
+
 function Attendance() {
   const qc = useQueryClient();
   const { data: me } = useQuery(meQuery);
@@ -57,13 +61,13 @@ function Attendance() {
   const [endTime, setEndTime] = useState("");
   const start = workDate && startTime ? `${workDate}T${startTime}` : "";
   const end = endDate && endTime ? `${endDate}T${endTime}` : "";
-  const [workType, setWorkType] = useState<"internal" | "external" | "">("");
+  const [workType, setWorkType] = useState<keyof typeof workTypes | "">("");
   const [memo, setMemo] = useState("");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const valid = !!from && !!to && from <= to;
-  const rangeStart = valid ? new Date(`${from}T00:00`).toISOString() : "";
-  const rangeEnd = valid ? addDays(new Date(`${to}T00:00`), 1).toISOString() : "";
+  const rangeStart = valid ? new Date(`${from}T00:00:00+09:00`).toISOString() : "";
+  const rangeEnd = valid ? new Date(Date.parse(`${to}T00:00:00+09:00`) + dayMs).toISOString() : "";
   const list = useQuery({
     queryKey: ["attendance", rangeStart, rangeEnd, filter, page],
     enabled: admin && valid && showDetails,
@@ -84,6 +88,36 @@ function Attendance() {
       return data;
     },
   });
+  const leaveCounts = useQuery({
+    queryKey: ["attendance-leave", rangeStart, rangeEnd],
+    enabled: admin && valid,
+    staleTime: 0,
+    queryFn: async () => {
+      const daysByName = new Map<string, Set<number>>();
+      const first = Date.parse(rangeStart);
+      const last = Date.parse(rangeEnd);
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await supabase.from("schedules").select("title,start_at,end_at")
+          .like("title", "[휴무]%").lt("start_at", rangeEnd).gt("end_at", rangeStart)
+          .order("id").range(offset, offset + 499);
+        if (error) throw error;
+        for (const schedule of data) {
+          const name = scheduleName(schedule).trim();
+          const days = daysByName.get(name) ?? new Set<number>();
+          const start = Date.parse(schedule.start_at);
+          const end = Date.parse(schedule.end_at);
+          const firstDay = first + Math.max(0, Math.floor((start - first) / dayMs)) * dayMs;
+          for (let day = firstDay; day < Math.min(end, last); day += dayMs) {
+            if (new Date(day + 9 * 3_600_000).getUTCDay() !== 0) days.add(day);
+          }
+          daysByName.set(name, days);
+        }
+        if (data.length < 500) return daysByName;
+      }
+    },
+  });
+  const filteredEmployee = employees?.find(person => person.id === filter);
+  const staffWithLeave = [...(leaveCounts.data ?? [])].filter(([, days]) => days.size > 0);
   const reset = () => { setId(crypto.randomUUID()); setEmployee(""); setWorkDate(format(new Date(), "yyyy-MM-dd")); setEndDate(format(new Date(), "yyyy-MM-dd")); setStartTime(""); setEndTime(""); setMemo(""); setWorkType(""); setEditing(false); };
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -109,7 +143,7 @@ function Attendance() {
         <label className="space-y-1 text-sm">직원명<select aria-label="TIME LOG 직원" className="h-10 w-full rounded border bg-background px-2" required value={employee} onChange={(e) => setEmployee(e.target.value)}>
           <option value="">직원 선택</option>{employees?.filter((p) => p.is_active || p.id === employee).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select></label>
-        <label className="space-y-1 text-sm">근무형태<select className="h-10 w-full rounded border bg-background px-2" required={!editing} value={workType} onChange={e => setWorkType(e.target.value as typeof workType)}><option value="">근무형태 선택</option><option value="internal">내부</option><option value="external">외부</option></select></label>
+        <label className="space-y-1 text-sm">근무형태<select className="h-10 w-full rounded border bg-background px-2" required={!editing} value={workType} onChange={e => setWorkType(e.target.value as typeof workType)}><option value="">근무형태 선택</option>{Object.entries(workTypes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         <div className="text-sm sm:col-span-2">{start && end && new Date(end) > new Date(start) ? hours((+new Date(end) - +new Date(start)) / 60000) : "시작·종료 일시를 입력하세요."}</div>
         <label className="space-y-1 text-sm">근무 날짜<Input aria-label="근무 날짜" type="date" required value={workDate} onChange={(e) => { setWorkDate(e.target.value); setEndDate(e.target.value); }} /></label>
         <div className="grid grid-cols-2 gap-3">
@@ -135,12 +169,18 @@ function Attendance() {
         <p className="font-semibold">조회 기간 총 근무시간 · {hours(summary.data.reduce((sum, r) => sum + Number(r.minutes), 0))}</p>
         {summary.data.map((r) => <p key={r.employee_id} className="text-sm">{employees?.find((p) => p.id === r.employee_id)?.name ?? "직원"} · {hours(Number(r.minutes))}</p>)}
       </div>}
+      {valid && leaveCounts.isError && <p role="alert" className="text-sm">캘린더 휴무를 불러오지 못했습니다.</p>}
+      {valid && leaveCounts.data && (filteredEmployee
+        ? <p className="text-sm">일요일을 제외한 휴무일은 {leaveCounts.data.get(filteredEmployee.name.trim())?.size ?? 0}일입니다.</p>
+        : staffWithLeave.length === 0 ? <p className="text-sm">일요일을 제외한 휴무일은 0일입니다.</p>
+        : staffWithLeave.map(([name, days]) =>
+          <p key={name} className="text-sm">{name} · 일요일을 제외한 휴무일은 {days.size}일입니다.</p>))}
       <p className="text-xs text-muted-foreground">조회 기간에 해당하는 시간만 합산합니다.</p>
       {showDetails && valid && <section id="attendance-details" className="space-y-3">
       {list.isPending && <p>근무 기록을 불러오는 중입니다.</p>}
       <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-sm">
         <thead><tr><th>직원명</th><th>근무형태</th><th>시작</th><th>종료</th><th>합계(시·분)</th><th>메모</th><th>수정</th></tr></thead>
-        <tbody>{list.data?.map((r) => <tr key={r.id} className="border-b"><td className="py-3">{employees?.find((p) => p.id === r.employee_id)?.name ?? "직원"}</td><td>{r.work_type === "internal" ? "내부" : r.work_type === "external" ? "외부" : "미지정"}</td><td>{format(new Date(r.start_at), "yyyy.MM.dd HH:mm")}</td><td>{format(new Date(r.end_at), "yyyy.MM.dd HH:mm")}</td><td>{hours((+new Date(r.end_at) - +new Date(r.start_at)) / 60000)}</td><td>{r.memo}</td><td><Button size="sm" variant="outline" onClick={() => { setEditing(true); setId(r.id); setEmployee(r.employee_id); setWorkDate(format(new Date(r.start_at), "yyyy-MM-dd")); setEndDate(format(new Date(r.end_at), "yyyy-MM-dd")); setStartTime(format(new Date(r.start_at), "HH:mm")); setEndTime(format(new Date(r.end_at), "HH:mm")); setMemo(r.memo); setWorkType(r.work_type ?? ""); }}>수정</Button></td></tr>)}</tbody>
+        <tbody>{list.data?.map((r) => <tr key={r.id} className="border-b"><td className="py-3">{employees?.find((p) => p.id === r.employee_id)?.name ?? "직원"}</td><td>{r.work_type ? workTypes[r.work_type] : "미지정"}</td><td>{format(new Date(r.start_at), "yyyy.MM.dd HH:mm")}</td><td>{format(new Date(r.end_at), "yyyy.MM.dd HH:mm")}</td><td>{hours((+new Date(r.end_at) - +new Date(r.start_at)) / 60000)}</td><td>{r.memo}</td><td><Button size="sm" variant="outline" onClick={() => { setEditing(true); setId(r.id); setEmployee(r.employee_id); setWorkDate(format(new Date(r.start_at), "yyyy-MM-dd")); setEndDate(format(new Date(r.end_at), "yyyy-MM-dd")); setStartTime(format(new Date(r.start_at), "HH:mm")); setEndTime(format(new Date(r.end_at), "HH:mm")); setMemo(r.memo); setWorkType(r.work_type ?? ""); }}>수정</Button></td></tr>)}</tbody>
       </table></div>
       {list.data?.length === 0 && <p className="text-sm">해당 기간의 시간 기록이 없습니다.</p>}
       <div className="flex gap-2"><Button variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>이전</Button><Button variant="outline" disabled={list.data?.length !== 30} onClick={() => setPage(page + 1)}>다음</Button></div>

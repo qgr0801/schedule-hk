@@ -86,9 +86,9 @@ export type Database = {
         Relationships: []
       }
       freelancer_attendance: {
-        Row: { id: string; employee_id: string; start_at: string; end_at: string; memo: string; work_type: "internal" | "external" | null; created_by: string }
-        Insert: { id?: string; employee_id: string; start_at: string; end_at: string; memo?: string; work_type?: "internal" | "external" | null }
-        Update: { employee_id?: string; start_at?: string; end_at?: string; memo?: string; work_type?: "internal" | "external" | null }
+        Row: { id: string; employee_id: string; start_at: string; end_at: string; memo: string; work_type: "internal" | "external" | "ot" | "extended" | null; created_by: string }
+        Insert: { id?: string; employee_id: string; start_at: string; end_at: string; memo?: string; work_type?: "internal" | "external" | "ot" | "extended" | null }
+        Update: { employee_id?: string; start_at?: string; end_at?: string; memo?: string; work_type?: "internal" | "external" | "ot" | "extended" | null }
         Relationships: []
       }
       products: {
