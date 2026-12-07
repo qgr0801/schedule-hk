@@ -16,7 +16,7 @@ function AdminOperations() {
       <Tabs defaultValue="review">
         <TabsList>
           <TabsTrigger value="review">운영 검토</TabsTrigger>
-          <TabsTrigger value="materials">재료비</TabsTrigger>
+          <TabsTrigger value="materials">입고</TabsTrigger>
         </TabsList>
         <TabsContent value="review"><Panel><AdminBusinessReview /></Panel></TabsContent>
         <TabsContent value="materials"><Panel><MaterialReceipts /></Panel></TabsContent>
