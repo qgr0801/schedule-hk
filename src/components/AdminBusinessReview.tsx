@@ -135,7 +135,7 @@ function RouteCollections({period,grouping,route,onRouteChange,routeOptions,cate
   (!category && !!row.record_id)
  );
  const amountKeys=category?(["cost","collected"] as const):(["cost","collected","amount","completed"] as const);
- const totals=(items:SettlementReview[],key:"bank"|"bank_jpy"|"cost"|"collected"|"amount"|"completed"|"jpy"|"usd"|"cny")=>won(items.reduce((sum,row)=>sum+Number(row[key]??0),0));
+ const totals=(items:SettlementReview[],key:"card"|"krw"|"bank"|"bank_jpy"|"cost"|"collected"|"amount"|"completed"|"jpy"|"usd"|"cny")=>won(items.reduce((sum,row)=>sum+Number(row[key]??0),0));
  const orderedRows=[...rows].sort((a,b)=>grouping==="route"?a.route_name.localeCompare(b.route_name,"ko"):Number(b.kind===grouping)-Number(a.kind===grouping)||a.route_name.localeCompare(b.route_name,"ko"));
  return <section className="space-y-3">
   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -143,6 +143,8 @@ function RouteCollections({period,grouping,route,onRouteChange,routeOptions,cate
    {report.data && <div className="ml-auto text-right">
      <p className="font-semibold">{route || kind || category ? "선택 조건" : "전체"} 매출 합계 (수납(원) 기준) {totals(rows,"cost")}원</p>
      {!category && <p className="text-sm">정산 {totals(rows,"amount")}원 · 정산완료 {totals(rows,"completed")}원</p>}
+     <p className="text-sm">카드 수납 {totals(rows,"card")}원</p>
+     <p className="text-sm">현금 수납 {totals(rows,"krw")}원</p>
      <p className="text-sm">계좌 수납 {totals(rows,"bank")}원{rows.some(row => Number(row.bank_jpy)) && ` · ${totals(rows,"bank_jpy")}엔`}</p>
    </div>}
   </div>
