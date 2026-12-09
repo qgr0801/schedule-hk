@@ -37,6 +37,8 @@ function AppShell() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const preview = useRouterState({ select: (s) => s.location.search.staffPreview });
+  const inStaffPreview = path === "/my-reservations" && (preview === "admin2" || preview === "tokyo");
   const items = me?.active ? NAV.filter((n) => canMenu(me.role, me.perms, n.key)) : [];
   const guard = menuForPath(path);
   const blocked = !!me && !!guard && !canMenu(me.role, me.perms, guard);
@@ -100,6 +102,20 @@ function AppShell() {
       <main className="min-w-0 flex-1 p-4 pb-44 md:p-8">
         <OfflineBanner />
         <div className="mb-4 hidden justify-end md:flex"><AppRefreshButton /></div>
+        {me?.active && me.role === "admin" && (
+          <div className="mb-4 flex flex-wrap gap-2">
+            {inStaffPreview ? (
+              <Link to="/my-reservations" search={{}} className="rounded-lg border bg-background px-3 py-2 text-sm font-medium">
+                최고관리자 화면으로 돌아가기
+              </Link>
+            ) : (
+              <>
+                <Link to="/my-reservations" search={{ staffPreview: "admin2" }} className="rounded-lg border bg-background px-3 py-2 text-sm font-medium">admin2로 보기</Link>
+                <Link to="/my-reservations" search={{ staffPreview: "tokyo" }} className="rounded-lg border bg-background px-3 py-2 text-sm font-medium">도쿄C로 보기</Link>
+              </>
+            )}
+          </div>
+        )}
         {booking?.trial_mode && (
           <div role="status" className="mb-4 flex items-start gap-2 rounded-lg border border-primary/30 bg-accent px-3 py-2 text-xs text-accent-foreground md:text-sm">
             <FlaskConical className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
@@ -141,7 +157,7 @@ function AppShell() {
         )}
       </main>
 
-      {showFab && (
+      {showFab && !inStaffPreview && (
         <Link
           to="/reservations/new"
           className="fixed right-4 z-30 flex h-14 items-center gap-2 rounded-full bg-primary px-5 text-base font-semibold text-primary-foreground shadow-card md:hidden"
