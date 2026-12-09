@@ -16,21 +16,33 @@ import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/my-reservations")({
   head: () => ({ meta: [{ title: "내 예약 | Schedule HK" }] }),
+  validateSearch: (search: Record<string, unknown>): { staffPreview?: "admin2" | "tokyo" } => {
+    const preview = search["staffPreview"];
+    return preview === "admin2" || preview === "tokyo" ? { staffPreview: preview } : {};
+  },
   component: MyReservations,
 });
 
 type LinkedReservation = Database["public"]["Functions"]["my_linked_route_reservations"]["Returns"][number];
 
 function MyReservations() {
+  const { staffPreview } = Route.useSearch();
+  const { data: me } = useQuery(meQuery);
+  const shortcut = me?.active && me.role === "admin" ? staffPreview : undefined;
+  return <MyReservationsContent key={shortcut ?? "default"} shortcut={shortcut} />;
+}
+
+function MyReservationsContent({ shortcut }: { shortcut: "admin2" | "tokyo" | undefined }) {
   const { data: me } = useQuery(meQuery);
   const admin = me?.active && me.role === "admin";
   const internal = !!me?.active && me.role === "internal";
-  const canFilterRoutes = !!admin || internal;
+  const internalPreview = shortcut === "admin2";
+  const canFilterRoutes = (!!admin || internal) && !shortcut;
   const [previewId, setPreviewId] = useState("");
   const [selectedRouteId, setRouteId] = useState<string | null>(null);
   const routeId = selectedRouteId ?? (internal ? "all" : "");
   const { data: routes, error: routesError } = useQuery({ ...bookingRoutesQuery, enabled: canFilterRoutes });
-  const { data: staff } = useQuery({ ...profilesQuery, enabled: !!admin });
+  const { data: staff, isError: staffError } = useQuery({ ...profilesQuery, enabled: !!admin });
   const external = useQuery({
     queryKey: ["external-preview-staff", me?.id],
     enabled: !!admin,
@@ -40,7 +52,9 @@ function MyReservations() {
       return data;
     },
   });
-  const preview = admin && staff?.find(person => person.id === previewId && person.is_active && external.data?.some(role => role.user_id === person.id));
+  const preview = admin && staff?.find(person =>
+    person.is_active && external.data?.some(role => role.user_id === person.id) &&
+    (shortcut === "tokyo" ? person.full_name.trim() === "도쿄C" : person.id === previewId));
   const owner = preview ? preview.id : me?.id;
   const links = useQuery({
     queryKey: ["external-performance-routes", "preview", me?.id],
@@ -54,7 +68,7 @@ function MyReservations() {
   const linkedRoute = preview ? links.data?.find(link => link.staff_id === preview.id)?.route_id : undefined;
   const routeFilter = canFilterRoutes && !preview ? routeId : "";
   const [tab, setTab] = useState<"upcoming" | "past" | "cancelled">("upcoming");
-  const [view, setView] = useState<"reservations" | "performance">("reservations");
+  const [view, setView] = useState<"reservations" | "performance">(shortcut ? "performance" : "reservations");
   const [sel, setSel] = useState<Reservation | null>(null);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -62,7 +76,7 @@ function MyReservations() {
   const invalidPeriod = !!startDate && !!endDate && startDate > endDate;
   const { data, isPending, error } = useQuery({
     queryKey: ["reservations", "mine", me?.id, owner, routeFilter, linkedRoute],
-    enabled: !!me && (!preview || links.isSuccess),
+    enabled: !!me && !internalPreview && (shortcut !== "tokyo" || !!preview) && (!preview || links.isSuccess),
     queryFn: async () => {
       const query = supabase.from("reservations").select("*");
       const { data, error } = await (routeFilter === "all" ? query
@@ -97,6 +111,20 @@ function MyReservations() {
     return tab === "cancelled" ? r.status === "cancelled" : r.status !== "cancelled" && (tab === "upcoming" ? +new Date(r.end_at) >= now : +new Date(r.end_at) < now);
   });
   list.sort((a, b) => (tab === "upcoming" ? 1 : -1) * (+new Date(a.start_at) - +new Date(b.start_at)));
+
+  if (internalPreview) return (
+    <div>
+      <PageHeader title="내 예약" desc="admin2 · 내 성과 미리보기" />
+      <Panel><PerformanceReview internalPreview /></Panel>
+    </div>
+  );
+
+  if (shortcut === "tokyo" && !preview) return (
+    <div>
+      <PageHeader title="내 예약" desc="도쿄C · 외부 직원 화면 미리보기" />
+      <Panel>{staffError || external.isError ? "계정 정보를 불러오지 못했습니다." : external.isPending || !staff ? "계정 정보를 불러오는 중입니다." : "활성 도쿄C 외부 직원 계정을 찾을 수 없습니다."}</Panel>
+    </div>
+  );
 
   return (
     <div>
