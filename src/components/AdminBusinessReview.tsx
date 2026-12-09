@@ -204,7 +204,7 @@ function SalesFilters({grouping,kind,setKind,route,onRouteChange,routeOptions,in
  return <div className="flex flex-wrap items-end gap-2"><label className="flex items-center gap-2 text-sm"><span className={filterLabelClass}>내용</span><select aria-label="매출 내용" className="h-10 rounded border bg-background px-2" value={kind} onChange={e=>setKind(e.target.value)}>{grouping==="route"&&<option value="">{includeArt?"전체":"시술·관리 전체"}</option>}{(grouping==="route"||grouping==="service")&&<option value="service">시술</option>}{(grouping==="route"||grouping==="care")&&<option value="care">관리</option>}{includeArt&&(grouping==="route"||grouping==="art")&&<option value="art">아트</option>}</select></label>{showRoute&&<SalesRouteFilter {...{route,onRouteChange,routeOptions}}/>}</div>;
 }
 
-export function PerformanceReview({ selectedRoute, initialPeriod }: { selectedRoute?: string; initialPeriod?: ReviewPeriod } = {}) {
+export function PerformanceReview({ selectedRoute, initialPeriod, internalPreview = false }: { selectedRoute?: string; initialPeriod?: ReviewPeriod; internalPreview?: boolean } = {}) {
  const {data:me}=useQuery(meQuery);
  const [from,setFrom]=useState(()=>initialPeriod?.from || format(startOfMonth(new Date()),"yyyy-MM-dd"));
  const [to,setTo]=useState(()=>initialPeriod?.to || format(new Date(),"yyyy-MM-dd"));
@@ -216,9 +216,10 @@ export function PerformanceReview({ selectedRoute, initialPeriod }: { selectedRo
  const {data:routes,error:routesError}=useQuery({...bookingRoutesQuery,enabled:allowed});
  if(!allowed)return null;
  const routeOptions=[{value:"",label:"전체 경로"},{value:"unassigned",label:"미지정"},...(routes??[]).map(item=>({value:item.id,label:item.name}))];
+ const preview=internalPreview && me.role==="admin";
  const valid=!!from&&!!to&&from<=to;
  return <section className="space-y-4">
-  <h2 className="text-xl font-semibold">{selectedRoute!==undefined?"매출 상세":me.role==="internal"?"내 성과 · 본인 등록":"성과"}</h2>
+  <h2 className="text-xl font-semibold">{selectedRoute!==undefined?"매출 상세":(me.role==="internal" || preview)?"내 성과":"성과"}</h2>
   <form className="flex flex-wrap items-end gap-3" onSubmit={event=>{event.preventDefault();if(valid)setPeriod({from,to});}}>
    <label className="grid gap-1 text-sm">시작일<Input type="date" required value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
    <label className="grid gap-1 text-sm">종료일<Input type="date" required value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
@@ -226,7 +227,7 @@ export function PerformanceReview({ selectedRoute, initialPeriod }: { selectedRo
   </form>
   {selectedRoute===undefined && <SalesFilters grouping="route" includeArt {...{kind,setKind,route,routeOptions}} onRouteChange={setRoute}/>}
   {routesError&&<p role="alert">경로를 불러오지 못했습니다.</p>}
-  <SalesEntries key={JSON.stringify([period,route,kind,me.role])} {...{period,route,kind}} scope="settlement" hideTotal routeStaff={me.role==="internal" && selectedRoute===undefined?me.id:undefined} routeDetails={me.role==="internal" && selectedRoute!==undefined} readOnly={me.role==="internal"} compact={selectedRoute!==undefined} adminTotal={me.role==="admin" && selectedRoute!==undefined}/>
+  <SalesEntries key={JSON.stringify([period,route,kind,me.role,preview])} {...{period,route,kind}} scope="settlement" hideTotal routeStaff={me.role==="internal" && selectedRoute===undefined?me.id:undefined} routeDetails={preview || (me.role==="internal" && selectedRoute!==undefined)} readOnly={preview || me.role==="internal"} compact={preview || selectedRoute!==undefined} adminTotal={!preview && me.role==="admin" && selectedRoute!==undefined}/>
  </section>;
 }
 
