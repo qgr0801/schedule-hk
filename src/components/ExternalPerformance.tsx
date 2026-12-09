@@ -23,14 +23,19 @@ export function ExternalPerformance({ staffId, preview = false }: { staffId: str
     queryKey: ["my-external-performance", staffId, period, preview],
     queryFn: async () => {
       const args = { _from: period.from, _to: period.to };
-      const { data, error } = preview
-        ? await supabase.rpc("external_performance_for_staff", { ...args, _staff: staffId, _route_only: true })
-        : await supabase.rpc("my_external_performance", args);
+      const { data, error } = await supabase.rpc("external_performance_for_staff", {
+        ...args, _staff: staffId, _route_only: true,
+      });
       if (error) throw error;
       return data as Report | null;
     },
   });
   const settlements = report.data?.settlements ?? [];
+  const totals = (report.data?.entries ?? []).reduce((sum, entry) => ({
+    cost: sum.cost + Number(entry.cost ?? 0),
+    bank: sum.bank + Number(entry.bank ?? 0),
+    bankYen: sum.bankYen + Number(entry.bank_jpy ?? 0),
+  }), { cost: 0, bank: 0, bankYen: 0 });
   return <section className="space-y-4">
     <h2 className="text-xl font-semibold">내 성과 · 본인 경로</h2>
     <form className="flex flex-wrap items-end gap-3" onSubmit={event => {
@@ -45,6 +50,11 @@ export function ExternalPerformance({ staffId, preview = false }: { staffId: str
     {report.error && <p role="alert">성과를 불러오지 못했습니다.</p>}
     {report.data === null && <p>연결된 정산 경로가 없습니다. 관리자에게 문의해 주세요.</p>}
     {report.data && <>
+      <div className="space-y-1 rounded-md bg-muted p-3">
+        <p className="text-sm text-muted-foreground">{period.from} ~ {period.to} · 결제일 기준</p>
+        <p className="font-semibold">총 매출액 (시술 + 관리 + 아트) {won(totals.cost)}원</p>
+        <p className="text-sm">계좌 수납 {won(totals.bank)}원{totals.bankYen > 0 && ` · ${won(totals.bankYen)}엔`}</p>
+      </div>
       <label className="flex items-center gap-2 text-sm">
         내용
         <select value={kind} onChange={event => setKind(event.target.value)} className="h-9 rounded-md border bg-background px-3">
@@ -53,7 +63,7 @@ export function ExternalPerformance({ staffId, preview = false }: { staffId: str
         </select>
       </label>
       <SalesEntries key={JSON.stringify([period, kind])} period={period} scope="settlement" kind={kind}
-        routeStaff={staffId} previewStaff={preview ? staffId : undefined} hideTotal readOnly compact showPersonalTotals />
+        routeStaff={staffId} previewStaff={preview ? staffId : undefined} hideTotal readOnly compact />
       <h3 className="font-semibold">정산 내역</h3>
       <p className="text-sm text-muted-foreground">관리자가 같은 시작일·종료일로 저장한 정산이 표시됩니다.</p>
       {settlements.length ? <table className="w-full text-sm">

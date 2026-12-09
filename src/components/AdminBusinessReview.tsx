@@ -230,8 +230,8 @@ export function PerformanceReview({ selectedRoute, initialPeriod }: { selectedRo
  </section>;
 }
 
-export function SalesEntries({period,scope,route="",category="",kind="",hideTotal=false,readOnly=false,previewStaff,routeStaff,compact=false,adminTotal=false,routeDetails=false,showPersonalTotals=false}:{
- period:ReviewPeriod;scope:"category"|"settlement";route?:string;category?:string;kind?:string;hideTotal?:boolean;readOnly?:boolean;previewStaff?:string | undefined;routeStaff?:string | undefined;compact?:boolean;adminTotal?:boolean;routeDetails?:boolean;showPersonalTotals?:boolean;
+export function SalesEntries({period,scope,route="",category="",kind="",hideTotal=false,readOnly=false,previewStaff,routeStaff,compact=false,adminTotal=false,routeDetails=false}:{
+ period:ReviewPeriod;scope:"category"|"settlement";route?:string;category?:string;kind?:string;hideTotal?:boolean;readOnly?:boolean;previewStaff?:string | undefined;routeStaff?:string | undefined;compact?:boolean;adminTotal?:boolean;routeDetails?:boolean;
 }) {
  const [page,setPage]=useState(0);
  const showMemo = !compact && !previewStaff && !routeStaff;
@@ -253,7 +253,7 @@ export function SalesEntries({period,scope,route="",category="",kind="",hideTota
   if (routeStaff) {
    const {data,error}=await supabase.rpc("personal_sales_report_by_route", {...args, ...routeArgs(route), ...(previewStaff ? {_preview_staff:previewStaff} : {})});
    if(error)throw error;
-   return data as unknown as {entries:Database["public"]["Functions"]["admin_sales_entries"]["Returns"];total:number;bank:number;bank_jpy:number};
+   return data as unknown as {entries:Database["public"]["Functions"]["admin_sales_entries"]["Returns"]};
   }
   const {data,error}=await supabase.rpc("admin_sales_entries",{
      ...args,_scope:routeDetails?"route_details":hideTotal?"performance":scope,
@@ -261,17 +261,12 @@ export function SalesEntries({period,scope,route="",category="",kind="",hideTota
      ...(category?{_category:category}:{}),
    });
   if(error)throw error;
-  return {entries:data,total:null,bank:0,bank_jpy:0};
+  return {entries:data};
  }});
  return <section className="space-y-3">
   {adminTotal && totals.isPending && <p role="status">총매출을 불러오는 중입니다.</p>}
   {adminTotal && totals.error && <p role="alert">총매출을 불러오지 못했습니다.</p>}
   {adminTotal && totals.data && <p className="font-semibold">총매출 (수납(원) 기준) {won(totals.data.reduce((sum,row)=>sum+Number(row.cost??0),0))}원</p>}
-  {showPersonalTotals && !previewStaff && entries.data?.total != null && <>
-   <p className="text-sm text-muted-foreground">{period.from} ~ {period.to} · 결제일 기준</p>
-   <p className="font-semibold">매출 합계 (수납(원) 기준) {won(entries.data.total)}원</p>
-   <p className="text-sm">계좌 수납 {won(entries.data.bank)}원{entries.data.bank_jpy > 0 && ` · ${won(entries.data.bank_jpy)}엔`}</p>
-  </>}
   <p className="text-sm text-muted-foreground">결제일 기준 매출 상세</p>
   {entries.isPending&&<p>상세 내역을 불러오는 중입니다.</p>}
   {entries.error&&<p role="alert">매출 상세 내역을 불러오지 못했습니다.</p>}
