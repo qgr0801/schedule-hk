@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+
 const slots = Array.from({ length: 10 }, (_, index) => index + 1);
 const suppliersKey = ["material-suppliers"];
 const receiptsKey = ["material-receipts"];
@@ -37,6 +39,7 @@ export function MaterialReceipts() {
   const [editingSlot, setEditingSlot] = useState(1);
   const [supplierName, setSupplierName] = useState("");
   const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState<{ row: Receipt; memo: string; amount: string } | null>(null);
   const suppliers = useQuery({
     queryKey: suppliersKey,
     queryFn: async () => {
@@ -95,6 +98,32 @@ export function MaterialReceipts() {
       setAmount("");
       await client.invalidateQueries({ queryKey: receiptsKey });
       toast.success("입고를 기록했습니다.");
+    } catch (error) {
+      toast.error(dbErrorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function updateReceipt(event: FormEvent) {
+    event.preventDefault();
+    if (saving || !editing || !/^\d{1,12}$/.test(editing.amount)) return;
+    setSaving(true);
+    try {
+      const { data, error } = await supabase.from("material_receipts")
+        .update({ memo: editing.memo.trim(), amount: Number(editing.amount) })
+        .eq("id", editing.row.id).eq("memo", editing.row.memo).eq("amount", editing.row.amount)
+        .select("id").maybeSingle();
+      if (error) throw error;
+      if (!data) {
+        toast.error("입고 기록이 변경되었습니다. 최신 내역을 확인한 뒤 다시 수정해 주세요.");
+        setEditing(null);
+        await client.invalidateQueries({ queryKey: receiptsKey });
+        return;
+      }
+      setEditing(null);
+      await client.invalidateQueries({ queryKey: receiptsKey });
+      toast.success("입고 기록을 수정했습니다.");
     } catch (error) {
       toast.error(dbErrorMessage(error));
     } finally {
@@ -181,14 +210,45 @@ export function MaterialReceipts() {
         <div className="overflow-x-auto"><table className="w-full min-w-[360px] text-sm">
           <thead className="bg-muted"><tr><th scope="col" className="p-2 text-left">입고일</th><th scope="col" className="p-2 text-left">업체</th>
             <th scope="col" className="p-2 text-left">입고 제품 메모</th>
-            <th scope="col" className="p-2 text-right">입고 금액(원)</th></tr></thead>
+            <th scope="col" className="p-2 text-right">입고 금액(원)</th><th scope="col" className="p-2 text-right">수정</th></tr></thead>
           <tbody>{receipts.data?.map(row => <tr key={row.id} className="border-b align-top">
             <td className="whitespace-nowrap p-2">{row.received_on}</td>
             <td className="p-2">{row.supplier_name}</td>
             <td className="whitespace-pre-wrap break-words p-2">{row.memo}</td>
             <td className="whitespace-nowrap p-2 text-right tabular-nums">{money.format(row.amount)}</td>
+            <td className="p-2 text-right">
+              <Button type="button" variant="outline" size="sm" disabled={saving}
+                aria-label={`${row.received_on} ${row.supplier_name} 입고 수정`}
+                onClick={() => setEditing({ row, memo: row.memo, amount: String(row.amount) })}>수정</Button>
+            </td>
           </tr>)}</tbody>
         </table></div>}
     </div>}
+    <Dialog open={!!editing} onOpenChange={open => { if (!open && !saving) setEditing(null); }}>
+      {editing && <DialogContent>
+        <DialogHeader>
+          <DialogTitle>입고 기록 수정</DialogTitle>
+          <DialogDescription>{editing.row.received_on} · {editing.row.supplier_name}</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={updateReceipt} className="space-y-3">
+          <label className="grid gap-1 text-sm">입고 금액(원)
+            <Input required inputMode="numeric" disabled={saving}
+              value={editing.amount ? money.format(Number(editing.amount)) : ""}
+              onChange={event => {
+                const amount = event.target.value.replace(/,/g, "");
+                if (/^\d{0,12}$/.test(amount)) setEditing({ ...editing, amount });
+              }} />
+          </label>
+          <label className="grid gap-1 text-sm">입고 제품 메모 (선택)
+            <Textarea maxLength={4000} disabled={saving} value={editing.memo}
+              onChange={event => setEditing({ ...editing, memo: event.target.value })} />
+          </label>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" disabled={saving} onClick={() => setEditing(null)}>취소</Button>
+            <Button disabled={saving || !/^\d{1,12}$/.test(editing.amount)}>수정 저장</Button>
+          </div>
+        </form>
+      </DialogContent>}
+    </Dialog>
   </section>;
 }
