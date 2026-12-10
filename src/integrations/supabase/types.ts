@@ -23,7 +23,7 @@ export type Database = {
       material_receipts: {
         Row: { id: string; received_on: string; supplier_slot: number; supplier_name: string; memo: string; amount: number; created_by: string; created_at: string };
         Insert: { id?: string; received_on: string; supplier_slot: number; supplier_name: string; memo: string; amount: number };
-        Update: never;
+        Update: { memo?: string; amount?: number };
         Relationships: [];
       };
       customer_management_sessions: {
