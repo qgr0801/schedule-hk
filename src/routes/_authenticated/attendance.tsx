@@ -41,6 +41,18 @@ const hours = (minutes: number) => `${Math.floor(minutes / 60)}시간 ${Math.rou
 
 const workTypes = { internal: "내부", external: "외부", ot: "OT", extended: "연장근무" } as const;
 const dayMs = 86_400_000;
+const seoulOffset = 9 * 3_600_000;
+const weekday = (day: number) => new Date(day + seoulOffset).getUTCDay();
+
+function overtimeMinutes(intervals: [number, number][]) {
+  let total = 0;
+  let previousEnd = -Infinity;
+  for (const [start, end] of intervals.sort(([a], [b]) => a - b)) {
+    total += Math.max(0, end - Math.max(start, previousEnd));
+    previousEnd = Math.max(end, previousEnd);
+  }
+  return Math.round(total / 60_000);
+}
 
 function Attendance() {
   const qc = useQueryClient();
@@ -108,11 +120,12 @@ function Attendance() {
     staleTime: 0,
     queryFn: async () => {
       const daysByName = new Map<string, Set<number>>();
+      const overtimeByName = new Map<string, [number, number][]>();
       const first = Date.parse(rangeStart);
       const last = Date.parse(rangeEnd);
       for (let offset = 0; ; offset += 500) {
         const { data, error } = await supabase.from("schedules").select("title,start_at,end_at")
-          .like("title", "[휴무]%").lt("start_at", rangeEnd).gt("end_at", rangeStart)
+          .or("title.like.[휴무]%,title.like.[OVER TIME]%").lt("start_at", rangeEnd).gt("end_at", rangeStart)
           .order("id").range(offset, offset + 499);
         if (error) throw error;
         for (const schedule of data) {
@@ -120,47 +133,84 @@ function Attendance() {
           const days = daysByName.get(name) ?? new Set<number>();
           const start = Date.parse(schedule.start_at);
           const end = Date.parse(schedule.end_at);
+          if (schedule.title.startsWith("[OVER TIME]")) {
+            const intervals = overtimeByName.get(name) ?? [];
+            intervals.push([Math.max(start, first), Math.min(end, last)]);
+            overtimeByName.set(name, intervals);
+          }
           const firstDay = first + Math.max(0, Math.floor((start - first) / dayMs)) * dayMs;
           for (let day = firstDay; day < Math.min(end, last); day += dayMs) {
-            if (new Date(day + 9 * 3_600_000).getUTCDay() !== 0) days.add(day);
+            if (weekday(day) !== 0) days.add(day);
           }
           daysByName.set(name, days);
         }
-        if (data.length < 500) return daysByName;
+        if (data.length < 500) return { daysByName, overtimeByName };
       }
     },
   });
   const filteredEmployee = employees?.find(person => person.id === filter);
-  const extendedDays = useQuery({
-    queryKey: ["attendance", "extended-days", me?.id, rangeStart, rangeEnd, filter],
+  const workDays = useQuery({
+    queryKey: ["attendance", "settlement-days", me?.id, rangeStart, rangeEnd, filter],
     enabled: canRead && valid,
     queryFn: async () => {
-      const daysByEmployee = new Map<string, Set<number>>();
       const first = Date.parse(rangeStart);
+      const last = Date.parse(rangeEnd);
+      const monday = first - ((weekday(first) + 6) % 7) * dayMs;
+      const regular = new Map<string, Set<number>>();
+      const extended = new Map<string, Set<number>>();
       for (let offset = 0; ; offset += 500) {
-        let query = supabase.from("freelancer_attendance").select("employee_id,start_at")
-          .eq("work_type", "extended").gte("start_at", rangeStart).lt("start_at", rangeEnd).order("id");
+        let query = supabase.from("freelancer_attendance").select("employee_id,start_at,work_type")
+          .gte("start_at", new Date(monday).toISOString()).lt("start_at", rangeEnd).order("id");
         if (filter) query = query.eq("employee_id", filter);
         const { data, error } = await query.range(offset, offset + 499);
         if (error) throw error;
         for (const entry of data) {
-          const startDay = Math.floor((Date.parse(entry.start_at) - first) / dayMs);
-          const days = daysByEmployee.get(entry.employee_id) ?? new Set<number>();
-          days.add(startDay);
-          daysByEmployee.set(entry.employee_id, days);
+          if (entry.work_type === "ot") continue;
+          const day = monday + Math.floor((Date.parse(entry.start_at) - monday) / dayMs) * dayMs;
+          const byEmployee = entry.work_type === "extended" ? extended : regular;
+          const days = byEmployee.get(entry.employee_id) ?? new Set<number>();
+          days.add(day);
+          byEmployee.set(entry.employee_id, days);
         }
-        if (data.length < 500) return daysByEmployee;
+        if (data.length < 500) break;
       }
+
+      const counts = new Map<string, { extended: number; additional: number }>();
+      for (const id of new Set([...regular.keys(), ...extended.keys()])) {
+        const perWeek = new Map<number, number>();
+        let additional = 0;
+        const extendedDates = extended.get(id) ?? new Set<number>();
+        for (const day of [...(regular.get(id) ?? [])].sort((a, b) => a - b)) {
+          const week = Math.floor((day - monday) / (7 * dayMs));
+          const count = (perWeek.get(week) ?? 0) + 1;
+          perWeek.set(week, count);
+          if (count > 4 && day >= first && day < last) additional++;
+        }
+        counts.set(id, {
+          extended: [...extendedDates].filter(day => day >= first && day < last).length,
+          additional,
+        });
+      }
+      return counts;
     },
   });
-  const staffWithLeaveOrExtension = new Set([
-    ...[...(leaveCounts.data ?? [])].filter(([, days]) => days.size > 0).map(([name]) => name),
-    ...(employees ?? []).filter(person => extendedDays.data?.has(person.id)).map(person => person.name.trim()),
+  const staffWithSettlement = new Set([
+    ...[...(leaveCounts.data?.daysByName.keys() ?? [])],
+    ...(employees ?? []).filter(person => {
+      const counts = workDays.data?.get(person.id);
+      return counts?.extended || counts?.additional;
+    }).map(person => person.name.trim()),
   ]);
-  const extendedText = (days: number) => extendedDays.isError
-    ? "연장근무 일수를 불러오지 못했습니다."
-    : extendedDays.isPending ? "연장근무 일수를 불러오는 중입니다."
-    : `연장근무는 ${days}일입니다.`;
+
+  function settlementText(name: string, id?: string) {
+    const leave = leaveCounts.data?.daysByName.get(name)?.size ?? 0;
+    const overtime = overtimeMinutes(leaveCounts.data?.overtimeByName.get(name) ?? []);
+    const counts = workDays.data?.get(id ?? "");
+    const work = workDays.isError ? "근무 일수를 불러오지 못했습니다."
+      : workDays.isPending ? "근무 일수를 불러오는 중입니다."
+      : `연장근무 ${counts?.extended ?? 0}일 · 추가근무 ${counts?.additional ?? 0}일`;
+    return `일요일을 제외한 휴무일 ${leave}일 · OVER TIME ${hours(overtime)} · ${work}`;
+  }
   const reset = () => { setId(crypto.randomUUID()); setEmployee(""); setWorkDate(format(new Date(), "yyyy-MM-dd")); setEndDate(format(new Date(), "yyyy-MM-dd")); setStartTime(""); setEndTime(""); setMemo(""); setWorkType(""); setEditing(false); };
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -216,13 +266,13 @@ function Attendance() {
       </div>}
       {valid && leaveCounts.isError && <p role="alert" className="text-sm">캘린더 휴무를 불러오지 못했습니다.</p>}
       {valid && leaveCounts.data && (filteredEmployee
-        ? <p className="text-sm">일요일을 제외한 휴무일은 {leaveCounts.data.get(filteredEmployee.name.trim())?.size ?? 0}일입니다. {extendedText(extendedDays.data?.get(filteredEmployee.id)?.size ?? 0)}</p>
-        : staffWithLeaveOrExtension.size === 0 ? <p className="text-sm">일요일을 제외한 휴무일은 0일입니다. {extendedText(0)}</p>
-        : [...staffWithLeaveOrExtension].map(name => {
+        ? <p className="text-sm">{settlementText(filteredEmployee.name.trim(), filteredEmployee.id)}</p>
+        : staffWithSettlement.size === 0 ? <p className="text-sm">{settlementText("")}</p>
+        : [...staffWithSettlement].map(name => {
           const employee = employees?.find(person => person.name.trim() === name);
-          return <p key={name} className="text-sm">{name} · 일요일을 제외한 휴무일은 {leaveCounts.data.get(name)?.size ?? 0}일입니다. {extendedText(extendedDays.data?.get(employee?.id ?? "")?.size ?? 0)}</p>;
+          return <p key={name} className="text-sm">{name} · {settlementText(name, employee?.id)}</p>;
         }))}
-      <p className="text-xs text-muted-foreground">조회 기간에 해당하는 시간만 합산합니다.</p>
+      <p className="text-xs text-muted-foreground">캘린더의 OVER TIME은 휴무일과 초과시간에 함께 반영됩니다. 추가근무는 월요일부터 일요일까지 TIME LOG에 기록된 일반 근무의 다섯 번째 날부터 집계합니다.</p>
       {showDetails && valid && <section id="attendance-details" className="space-y-3">
       {list.isPending && <p>근무 기록을 불러오는 중입니다.</p>}
       <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-sm">
