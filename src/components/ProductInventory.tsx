@@ -101,6 +101,7 @@ export function ProductInventory() {
   }
   const selected = data?.find((p) => p.id === saleProduct);
   const detailProduct = data?.find((p) => p.id === detailId);
+  const byPiece = (id: string) => allProducts?.find(p => p.id === id)?.unit?.trim() === "개";
   const fmt = (value: number | undefined) => value === undefined ? "—" : Number(value).toLocaleString("ko-KR", { maximumFractionDigits: 3 });
   const unitsTotal = (key: "received" | "sold") => {
     const totals: Record<string, number> = {};
@@ -157,6 +158,10 @@ export function ProductInventory() {
     <form id="inventory-entry" onSubmit={(e) => {
       e.preventDefault();
       if (busy) return;
+      if (movements.some(row => byPiece(row.product) && (!Number.isInteger(Number(row.quantity)) || Math.abs(Number(row.quantity)) > 100000000))) {
+        toast.error("개 단위 수량은 절댓값 1억 이하의 정수로 입력해 주세요.");
+        return;
+      }
       const rows = movements.map(row => ({
         ...row, day: movementDate, quantity: Number(row.quantity),
         note: row.note.trim() || ({receipt:"제품 입고",usage:"내부소진",internal:"사은품",adjustment:"재고 조정"}[row.kind] ?? ""),
@@ -166,12 +171,13 @@ export function ProductInventory() {
       <h4 className="font-semibold">입고·내부소진·사은품 등록</h4>
       <label className="block max-w-52 text-sm">날짜<Input disabled={busy} required type="date" value={movementDate} onChange={e=>setMovementDate(e.target.value)}/></label>
       {movements.map((row,index)=>{
+        const piece = byPiece(row.product);
         const update=(change: Partial<typeof row>)=>setMovements(previous=>previous.map(item=>item.event===row.event?{...item,...change}:item));
         return <fieldset key={row.event} disabled={busy} className="grid gap-3 rounded-md border bg-background p-3 sm:grid-cols-2">
           <legend className="px-1 text-sm font-medium">제품 {index+1}</legend>
           <label className="text-sm sm:col-span-2">제품<select className="h-10 w-full rounded border bg-background px-2" required value={row.product} onChange={e=>update({product:e.target.value})}><option value="">등록된 제품 선택</option>{data?.filter(product=>product.is_active).map(product=><option key={product.id} value={product.id}>{routeName(product.route_id)} · {product.name} · {product.stock_confirmed?`현재 ${fmt(product.stock)}${product.unit}`:"초기 재고 미확인"}</option>)}</select></label>
           <label className="text-sm">구분<select className="h-10 w-full rounded border bg-background px-2" value={row.kind} onChange={e=>update({kind:e.target.value})}><option value="receipt">입고 (+)</option><option value="usage">내부소진 (−)</option><option value="internal">사은품 (−)</option><option value="adjustment">재고 조정</option></select></label>
-          <label className="text-sm">수량<Input required type="number" inputMode="decimal" min={row.kind==="adjustment"?-100000000:0.001} max={100000000} step="0.001" value={row.quantity} onChange={e=>update({quantity:e.target.value})}/></label>
+          <label className="text-sm">수량{piece && " (개 · 정수)"}<Input required type={piece ? "text" : "number"} inputMode={piece ? (row.kind === "adjustment" ? "text" : "numeric") : "decimal"} pattern={piece ? (row.kind === "adjustment" ? "-?[0-9]+" : "[0-9]+") : undefined} title={piece ? "개 단위 수량은 정수로 입력해 주세요." : undefined} min={row.kind==="adjustment"?-100000000:0.001} max={100000000} step={piece ? undefined : "0.001"} value={row.quantity} onChange={e=>update({quantity:e.target.value})}/></label>
           <label className="text-sm sm:col-span-2">메모 (선택)<Input maxLength={200} value={row.note} onChange={e=>update({note:e.target.value})}/></label>
           {movements.length>1&&<Button type="button" variant="ghost" onClick={()=>setMovements(previous=>previous.filter(item=>item.event!==row.event))}>이 줄 제거</Button>}
         </fieldset>;
