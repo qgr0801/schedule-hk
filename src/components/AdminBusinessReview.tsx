@@ -227,7 +227,7 @@ export function PerformanceReview({ selectedRoute, initialPeriod, internalPrevie
   </form>
   {selectedRoute===undefined && <SalesFilters grouping="route" includeArt {...{kind,setKind,route,routeOptions}} onRouteChange={setRoute}/>}
   {routesError&&<p role="alert">경로를 불러오지 못했습니다.</p>}
-  <SalesEntries key={JSON.stringify([period,route,kind,me.role,preview])} {...{period,route,kind}} scope="settlement" hideTotal routeStaff={me.role==="internal" && selectedRoute===undefined?me.id:undefined} routeDetails={preview || (me.role==="internal" && selectedRoute!==undefined)} readOnly={preview || me.role==="internal"} compact={preview || selectedRoute!==undefined} adminTotal={!preview && me.role==="admin" && selectedRoute!==undefined}/>
+  <SalesEntries key={JSON.stringify([period,route,kind,me.role,preview])} {...{period,route,kind}} scope="settlement" hideTotal routeDetails={preview || me.role==="internal"} readOnly={preview || me.role==="internal"} compact={preview || selectedRoute!==undefined} adminTotal={!preview && me.role==="admin" && selectedRoute!==undefined}/>
  </section>;
 }
 
@@ -235,7 +235,7 @@ export function SalesEntries({period,scope,route="",category="",kind="",hideTota
  period:ReviewPeriod;scope:"category"|"settlement";route?:string;category?:string;kind?:string;hideTotal?:boolean;readOnly?:boolean;previewStaff?:string | undefined;routeStaff?:string | undefined;compact?:boolean;adminTotal?:boolean;routeDetails?:boolean;
 }) {
  const [page,setPage]=useState(0);
- const showMemo = !compact && !previewStaff && !routeStaff;
+ const showMemo = !compact && !previewStaff && !routeStaff && !routeDetails;
  const totals=useQuery({
   queryKey:["admin-route-collections",period,route,kind,category],
   enabled:adminTotal,
