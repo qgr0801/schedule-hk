@@ -19,7 +19,8 @@ import { MoneyInput } from "@/components/MoneyInput";
 import { Tabs,TabsList,TabsTrigger,TabsContent } from "@/components/ui/tabs";
 import { Dialog,DialogContent,DialogTitle,DialogHeader } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
-import { ChevronDown } from "lucide-react";
+import { workbook } from "@/lib/sales-xlsx";
+import { ChevronDown, Download } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -86,7 +87,7 @@ export function AdminBusinessReview(){
    <BookingRouteManager/>
   </div></div>
  <Tabs className="space-y-4" value={tab} onValueChange={value=>{if(value==="settlements")ensurePeriod();setTab(value);}}><TabsList className="grid h-auto w-full grid-cols-3 gap-1 sm:grid-cols-4"><TabsTrigger value="sales">판매</TabsTrigger><TabsTrigger value="time-log">TIME LOG</TabsTrigger><TabsTrigger value="work-log">WORK LOG</TabsTrigger><TabsTrigger value="settlements">매출</TabsTrigger></TabsList>
- <form onSubmit={e=>{e.preventDefault();if(valid)setPeriod({from,to});}} className="flex flex-wrap items-end gap-3 rounded-lg border bg-muted/30 p-3"><label className="text-sm">조회 시작일<Input aria-label="ADMIN 조회 시작일" type="date" required value={from} onChange={e=>setFrom(e.target.value)}/></label><label className="text-sm">조회 종료일<Input aria-label="ADMIN 조회 종료일" type="date" required min={from} value={to} onChange={e=>setTo(e.target.value)}/></label><Button disabled={!valid}>기간 조회</Button></form>
+ <form onSubmit={e=>{e.preventDefault();if(valid)setPeriod({from,to});}} className="flex flex-wrap items-end gap-3 rounded-lg border bg-muted/30 p-3"><label className="w-full min-w-0 text-sm sm:w-44">조회 시작일<Input aria-label="ADMIN 조회 시작일" type="date" required value={from} onChange={e=>setFrom(e.target.value)}/></label><label className="w-full min-w-0 text-sm sm:w-44">조회 종료일<Input aria-label="ADMIN 조회 종료일" type="date" required value={to} onChange={e=>setTo(e.target.value)}/></label><Button disabled={!valid}>기간 조회</Button>{from&&to&&from>to&&<p className="w-full text-sm text-destructive" role="alert">시작일이 종료일보다 늦습니다. 연도와 날짜를 확인해 주세요.</p>}</form>
  {(tab==="settlements"||tab==="sales")&&route&&<p className="text-sm">경로 {route==="unassigned"?"미지정":routes?.find(item=>item.id===route)?.name}</p>}
  {(tab==="settlements"||tab==="sales")&&category&&<p className="text-sm">고객구분 {category==="미지정"?"선택 안 함":category}</p>}
  {tab==="time-log"&&timeStaff&&<p className="text-sm">직원명 {employees?.find(employee=>employee.id===timeStaff)?.name}</p>}
@@ -105,7 +106,7 @@ export function AdminBusinessReview(){
  <TabsContent value="work-log">{period&&<>
  <section className="space-y-2 rounded border p-3"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">WORK LOG</h3>{selector(workStaff,setWorkStaff,"ADMIN WORK LOG 직원")}</div><p className="text-xs text-muted-foreground">일별 기록은 조회 기간으로 집계합니다. 기존 월간 기록은 조회 기간과 겹치는 월의 전체 건수를 포함합니다.</p><div className="overflow-x-auto"><table className="w-full min-w-[1000px] text-sm"><thead className="bg-muted"><tr><th className="p-2 text-left">직원</th>{labels.map((t,i)=><th key={i} className="p-2 text-right">{t}</th>)}</tr></thead><tbody>{overview.data&&work.length===0&&<tr><td colSpan={keys.length+1} className="p-2">조회 기간에 업무 기록이 없습니다.</td></tr>}{work.map(r=><tr key={r.employee_id} className="border-b"><th className="p-2 text-left">{r.name}</th>{keys.map(k=><td key={k} className="p-2 text-right">{won(r[k])}</td>)}</tr>)}<tr className="bg-muted font-semibold"><th className="p-2 text-left">합계(건)</th>{keys.map(k=><td key={k} className="p-2 text-right">{won(work.reduce((s,r)=>s+Number(r[k]??0),0))}</td>)}</tr></tbody></table></div></section></>}</TabsContent>
  <TabsContent value="settlements">{period&&<>
-  <RouteCollections key={`${period.from}-${period.to}-${salesView}`} period={period} grouping={salesView==="service"||salesView==="care"||salesView==="art"?salesView:"route"} route={route} onRouteChange={setRoute} routeOptions={routeOptions} category={category}/>
+  <RouteCollections periodReady={period.from===from&&period.to===to} key={`${period.from}-${period.to}-${salesView}`} period={period} grouping={salesView==="service"||salesView==="care"||salesView==="art"?salesView:"route"} route={route} onRouteChange={setRoute} routeOptions={routeOptions} category={category}/>
   <ProductSalesReport key={JSON.stringify([period,route])} from={period.from} to={period.to} adminRoute={route} settlement/>
  </>}</TabsContent></Tabs></section>;
 }
@@ -127,7 +128,8 @@ function AdminFilterMenu({label,active,onOpen,value,onChange,pending,failed,opti
  </DropdownMenu>;
 }
 
-function RouteCollections({period,grouping,route,onRouteChange,routeOptions,category}:{period:ReviewPeriod;grouping:SettlementGrouping;route:string;onRouteChange:(route:string)=>void;routeOptions:{value:string;label:string}[];category:string}){
+function RouteCollections({period,periodReady,grouping,route,onRouteChange,routeOptions,category}:{period:ReviewPeriod;periodReady:boolean;grouping:SettlementGrouping;route:string;onRouteChange:(route:string)=>void;routeOptions:{value:string;label:string}[];category:string}){
+ const [exporting,setExporting]=useState(false);
  const [kind,setKind]=useState<string>(grouping === "route" ? "" : grouping);const [editing,setEditing]=useState<SettlementReview|null|undefined>(undefined);
  const report=useQuery({queryKey:["admin-route-collections",period,route,kind,category],queryFn:async()=>{const {data,error}=await supabase.rpc("admin_filtered_collections",{_from:period.from,_to:period.to,...routeArgs(route),...(kind?{_kind:kind}:{}),...(category?{_category:category}:{})});if(error)throw error;return data as unknown as SettlementReview[];}});
  const rows=(report.data??[]).filter(row=>
@@ -140,6 +142,15 @@ function RouteCollections({period,grouping,route,onRouteChange,routeOptions,cate
  return <section className="space-y-3">
   <div className="flex flex-wrap items-center justify-between gap-2">
    <h3 className="text-lg font-semibold">매출·정산</h3>
+   <Button type="button" disabled={exporting||!periodReady||!report.data||report.isFetching||!!report.error} onClick={async()=>{
+    setExporting(true);
+    try {
+     await exportSales(period,route,routeOptions.find(o=>o.value===route)?.label??"선택 경로",category,kind,orderedRows);
+    } catch {
+     toast.error("엑셀 다운로드에 실패했습니다. 기간을 다시 조회한 후 시도해 주세요.");
+    } finally { setExporting(false); }
+   }}><Download aria-hidden="true"/>{exporting?"엑셀 준비 중…":"엑셀 다운로드"}</Button>
+   {!periodReady&&<p className="text-sm">변경한 날짜로 기간 조회 후 다운로드해 주세요.</p>}
    {report.data && <div className="ml-auto text-right">
      <p className="font-semibold">{route || kind || category ? "선택 조건" : "전체"} 매출 합계 (수납(원) 기준) {totals(rows,"cost")}원</p>
      {!category && <p className="text-sm">정산 {totals(rows,"amount")}원 · 정산완료 {totals(rows,"completed")}원</p>}
@@ -184,6 +195,60 @@ function SettlementEditor({period,row,defaultKind,onClose}:{period:ReviewPeriod;
 
 function ReviewDetailTabs({label}:{label:string}) {
  return <TabsList aria-label={label}><TabsTrigger value="totals">합계</TabsTrigger><TabsTrigger value="entries">상세 내용</TabsTrigger></TabsList>;
+}
+
+type SaleEntry = Database["public"]["Functions"]["admin_sales_entries"]["Returns"][number];
+
+async function exportSales(period:ReviewPeriod, route:string, routeLabel:string, category:string, kind:string, rows:SettlementReview[]) {
+ const entries:SaleEntry[]=[];
+ const seen=new Set<string>();
+ const filter=kind==="service"||kind==="care"||kind==="art"?{_kind:kind as "service"|"care"|"art"}:{};
+ for(let offset=0;;offset+=30){
+  const {data,error}=await supabase.rpc("admin_sales_entries",{
+   _scope:"settlement",_from:period.from,_to:period.to,_offset:offset,
+   ...routeArgs(route),...filter,...(category?{_category:category}:{}),
+  });
+  if(error||!data)throw new Error("Failed to fetch sales");
+  for(const entry of data){
+   if(seen.has(entry.entry_id))throw new Error("Sales changed during export");
+   seen.add(entry.entry_id);
+   entries.push(entry);
+  }
+  if(data.length<30)break;
+ }
+ if(!entries.length&&!rows.length){toast.info("조회 기간에 다운로드할 매출 내역이 없습니다.");return;}
+ const label=(value:string)=>PAYMENT_KINDS.find(([key])=>key===value)?.[1]||value;
+ const detail=entries.map((e,i)=>{
+  const lines=e.payment_rows as unknown as PaymentLine[];
+  const descriptions=(key:string)=>lines.filter(l=>l.kind===key&&l.description).map(l=>l.description).join(" · ");
+  return [i+1,e.paid_on,e.customer_name??"",e.route_name??"",
+   !kind||kind==="service"?e.service_content??"":"",
+   !kind||kind==="care"?e.care_content??"":"",
+   descriptions("art"),descriptions("product"),e.payment_memo??"",
+   ...MONEY_COLUMNS.map(([key])=>lines.reduce((sum,l)=>sum+Number(l[key]??0),0)),
+   lines.map(l=>label(l.kind)+" · "+MONEY_COLUMNS.filter(([k])=>Number(l[k])).map(([k,name])=>name+" "+won(l[k])).join(" / ")).join("\n")];
+ });
+ const values=(items:SettlementReview[])=>[
+  ...MONEY_COLUMNS.map(([key])=>items.reduce((sum,r)=>sum+Number(r[key]??0),0)),
+  ...(category?[]:[...(["amount","completed"] as const).map(k=>items.reduce((sum,r)=>sum+Number(r[k]??0),0))])
+ ];
+ const headers=MONEY_COLUMNS.map(([key,name])=>key==="krw"?"현금(원)":name);
+ const file=workbook([
+  {name:"매출 상세",widths:[8,16,24,18,36,36,36,30,42,...headers.map(()=>16),56],rows:[
+   ["NO","결제일","고객 이름","경로","시술 내용","관리 내용","아트 내용","제품","메모",...headers,"항목별 수납 내역"],...detail]},
+  {name:"매출 정산",widths:[30,25,...headers.map(()=>16),17,17,40],rows:[
+   ["조회 기간",period.from+" ~ "+period.to],["경로",routeLabel],["고객구분",category||"전체"],["내용",label(kind)||"전체"],[],
+   ["경로","구분",...headers,...(category?[]:["정산(원)","정산완료(원)","메모"])],
+   ...rows.map(r=>[r.route_name??"",label(r.kind),...values([r]),...(category?[]:[r.memo??""])]),
+   ["합계","",...values(rows)]]},
+ ]);
+ const link=document.createElement("a");
+ link.href=URL.createObjectURL(file);
+ link.download="ScheduleHK_매출_"+period.from+"_"+period.to+".xlsx";
+ document.body.appendChild(link);
+ link.click();
+ link.remove();
+ setTimeout(()=>URL.revokeObjectURL(link.href),60000);
 }
 
 function routeArgs(route:string) {
