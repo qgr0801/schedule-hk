@@ -199,13 +199,14 @@ function ReviewDetailTabs({label}:{label:string}) {
 
 type SaleEntry = Database["public"]["Functions"]["admin_sales_entries"]["Returns"][number];
 
-async function exportSales(period:ReviewPeriod, route:string, routeLabel:string, category:string, kind:string, rows:SettlementReview[]) {
+async function exportSales(period:ReviewPeriod, route:string, routeLabel:string, category:string, kind:string, rows?:SettlementReview[]) {
+ const performance=rows===undefined;
  const entries:SaleEntry[]=[];
  const seen=new Set<string>();
  const filter=kind==="service"||kind==="care"||kind==="art"?{_kind:kind as "service"|"care"|"art"}:{};
  for(let offset=0;;offset+=30){
   const {data,error}=await supabase.rpc("admin_sales_entries",{
-   _scope:"settlement",_from:period.from,_to:period.to,_offset:offset,
+   _scope:performance?"performance":"settlement",_from:period.from,_to:period.to,_offset:offset,
    ...routeArgs(route),...filter,...(category?{_category:category}:{}),
   });
   if(error||!data)throw new Error("Failed to fetch sales");
@@ -216,7 +217,7 @@ async function exportSales(period:ReviewPeriod, route:string, routeLabel:string,
   }
   if(data.length<30)break;
  }
- if(!entries.length&&!rows.length){toast.info("조회 기간에 다운로드할 매출 내역이 없습니다.");return;}
+ if(!entries.length&&!rows?.length){toast.info("조회 기간에 다운로드할 매출 내역이 없습니다.");return;}
  const label=(value:string)=>PAYMENT_KINDS.find(([key])=>key===value)?.[1]||value;
  const detail=entries.map((e,i)=>{
   const lines=e.payment_rows as unknown as PaymentLine[];
@@ -234,17 +235,17 @@ async function exportSales(period:ReviewPeriod, route:string, routeLabel:string,
  ];
  const headers=MONEY_COLUMNS.map(([key,name])=>key==="krw"?"현금(원)":name);
  const file=workbook([
-  {name:"매출 상세",widths:[8,16,24,18,36,36,36,30,42,...headers.map(()=>16),56],rows:[
+  {name:performance?"성과 상세":"매출 상세",widths:[8,16,24,18,36,36,36,30,42,...headers.map(()=>16),56],rows:[
    ["NO","결제일","고객 이름","경로","시술 내용","관리 내용","아트 내용","제품","메모",...headers,"항목별 수납 내역"],...detail]},
-  {name:"매출 정산",widths:[30,25,...headers.map(()=>16),17,17,40],rows:[
+  ...(rows?[{name:"매출 정산",widths:[30,25,...headers.map(()=>16),17,17,40],rows:[
    ["조회 기간",period.from+" ~ "+period.to],["경로",routeLabel],["고객구분",category||"전체"],["내용",label(kind)||"전체"],[],
    ["경로","구분",...headers,...(category?[]:["정산(원)","정산완료(원)","메모"])],
    ...rows.map(r=>[r.route_name??"",label(r.kind),...values([r]),...(category?[]:[r.memo??""])]),
-   ["합계","",...values(rows)]]},
+   ["합계","",...values(rows)]]}]:[]),
  ]);
  const link=document.createElement("a");
  link.href=URL.createObjectURL(file);
- link.download="ScheduleHK_매출_"+period.from+"_"+period.to+".xlsx";
+ link.download=(performance?"ScheduleHK_성과_":"ScheduleHK_매출_")+period.from+"_"+period.to+".xlsx";
  document.body.appendChild(link);
  link.click();
  link.remove();
@@ -275,6 +276,7 @@ export function PerformanceReview({ selectedRoute, initialPeriod, internalPrevie
  const [to,setTo]=useState(()=>initialPeriod?.to || format(new Date(),"yyyy-MM-dd"));
  const [period,setPeriod]=useState<ReviewPeriod>({from,to});
  const [kind,setKind]=useState("");
+ const [exporting,setExporting]=useState(false);
  const [routeChoice,setRoute]=useState("");
  const route=selectedRoute ?? routeChoice;
  const allowed=me?.role==="admin"||me?.role==="internal";
@@ -283,12 +285,23 @@ export function PerformanceReview({ selectedRoute, initialPeriod, internalPrevie
  const routeOptions=[{value:"",label:"전체 경로"},{value:"unassigned",label:"미지정"},...(routes??[]).map(item=>({value:item.id,label:item.name}))];
  const preview=internalPreview && me.role==="admin";
  const valid=!!from&&!!to&&from<=to;
+ const canExport=me.role==="admin"&&!preview&&selectedRoute===undefined;
+ const periodReady=from===period.from&&to===period.to;
  return <section className="space-y-4">
   <h2 className="text-xl font-semibold">{selectedRoute!==undefined?"매출 상세":(me.role==="internal" || preview)?"내 성과":"성과"}</h2>
   <form className="flex flex-wrap items-end gap-3" onSubmit={event=>{event.preventDefault();if(valid)setPeriod({from,to});}}>
    <label className="grid gap-1 text-sm">시작일<Input type="date" required value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
    <label className="grid gap-1 text-sm">종료일<Input type="date" required value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
    <Button type="submit" disabled={!valid}>기간 조회</Button>
+   {canExport&&<Button type="button" variant="outline" disabled={exporting||!periodReady||!valid} onClick={async()=>{
+    setExporting(true);
+    try {
+     await exportSales(period,route,routeOptions.find(o=>o.value===route)?.label??"선택 경로","",kind);
+    } catch {
+     toast.error("엑셀 다운로드에 실패했습니다. 기간을 다시 조회한 후 시도해 주세요.");
+    } finally { setExporting(false); }
+   }}><Download aria-hidden="true"/>{exporting?"엑셀 준비 중…":"엑셀 다운로드"}</Button>}
+   {canExport&&!periodReady&&<p className="w-full text-sm">{valid?"변경한 날짜로 기간 조회 후 다운로드해 주세요.":"시작일과 종료일을 확인해 주세요."}</p>}
   </form>
   {selectedRoute===undefined && <SalesFilters grouping="route" includeArt {...{kind,setKind,route,routeOptions}} onRouteChange={setRoute}/>}
   {routesError&&<p role="alert">경로를 불러오지 못했습니다.</p>}
