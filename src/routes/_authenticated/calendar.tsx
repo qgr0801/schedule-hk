@@ -102,7 +102,7 @@ function CalendarPage() {
     queryFn: async () => {
       const [r, s, sh] = await Promise.all([
         supabase.from("reservations").select("*, customer:customers(customer_no, category_id, customer_category_tags(category_id))").gte("start_at", range.from.toISOString()).lte("start_at", range.to.toISOString()).order("start_at"),
-        supabase.from("schedules").select("*").gt("end_at", range.from.toISOString()).lte("start_at", range.to.toISOString()).order("start_at"),
+        supabase.from("schedules").select("*").gt("end_at", startOfMonth(range.from).toISOString()).lte("start_at", range.to.toISOString()).order("start_at"),
         supabase.rpc("calendar_reservations", { _from: range.from.toISOString(), _to: range.to.toISOString() }),
       ]);
       if (sh.error) throw sh.error;
@@ -151,17 +151,25 @@ function CalendarPage() {
   const swipe = useSwipe(() => step(-1), () => step(1));
   const leavesOn = (date: Date) => (data?.sch ?? []).filter((s) => isStaffNotice(s) && new Date(s.start_at) <= endOfDay(date) && new Date(s.end_at) > startOfDay(date));
   const days = eachDayOfInterval({ start: range.from, end: range.to });
-  // The month grid includes adjacent dates. Count each staff/date once, including OT.
+  // Count from each calendar month’s first day, even for partial weeks and adjacent dates.
   type Notice = { schedule: Schedule; day: Date; number: number; ot: boolean };
   const groups = new Map<string, Notice[]>();
   const byDay = new Map<Date, Notice[]>();
-  for (const day of days) {
+  const counts = new Map<string, number>();
+  const priorDays = eachDayOfInterval({ start: startOfMonth(range.from), end: range.from }).slice(0, -1);
+  for (const day of [...priorDays, ...days]) {
+    if (day.getDate() === 1) counts.clear();
+    const counted = new Set<string>();
     const notices: Notice[] = [];
     for (const schedule of leavesOn(day)) {
       const employee = scheduleName(schedule).trim();
+      if (!counted.has(employee)) {
+        counts.set(employee, (counts.get(employee) ?? 0) + 1);
+        counted.add(employee);
+      }
+      if (day < range.from) continue;
       const group = groups.get(employee) ?? [];
-      const last = group[group.length - 1];
-      const number = last ? last.number + Number(last.day !== day) : 1;
+      const number = counts.get(employee)!;
       const entry = { schedule, day, number, ot: schedule.title.startsWith("[OVER TIME]") };
       group.push(entry);
       groups.set(employee, group);
@@ -187,7 +195,7 @@ function CalendarPage() {
       (start < startOfDay(day) ? "00:00" : format(start, "HH:mm")) + "–" +
       (end > endOfDay(day) ? "24:00" : format(end, "HH:mm"));
     const date = format(day, "yyyy.MM.dd");
-    const label = [view === "month" ? number : "", employee, ot ? "OT" : "휴무", date, time].filter(Boolean).join(" ");
+    const label = [number, employee, ot ? "OT" : "휴무", date, time].filter(Boolean).join(" ");
     return (
       <button key={schedule.id + date} type="button" aria-label={label} title={label}
         style={{ backgroundColor: tint(color, 0.12), borderColor: tint(color, 0.45), borderLeftColor: color }}
@@ -195,7 +203,7 @@ function CalendarPage() {
           compact ? "mb-1 w-full min-w-0 flex-wrap gap-x-1 px-0.5 py-0.5 text-[10px] sm:px-1 sm:text-[11px]" :
           "shrink-0 gap-1.5 whitespace-nowrap px-2 py-1.5 text-xs md:px-3 md:text-sm")}
         onClick={() => openSchedule(schedule)}>
-        {view === "month" && <span className="font-bold tabular-nums">{number}</span>}
+        <span className="font-bold tabular-nums">{number}</span>
         {ot && <strong className="rounded bg-slate-800 px-1 text-[10px] text-white">OT</strong>}
         <span className="min-w-0 break-all">{employee}</span>
         {!compact && <span>· {date}</span>}
