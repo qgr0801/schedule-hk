@@ -33,9 +33,9 @@ import {
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSwipe } from "@/hooks/use-swipe";
-import { isStaffNotice, scheduleName, schedulePeriod } from "@/lib/schedules";
+import { isAllDayLeave, isStaffNotice, scheduleName, schedulePeriod } from "@/lib/schedules";
 import { ScheduleDialog } from "@/components/ScheduleDialog";
-import { displayQuery, useCardLookups, type ColorMode } from "@/lib/display";
+import { STAFF_PALETTE, tint, displayQuery, useCardLookups, type ColorMode } from "@/lib/display";
 
 export const Route = createFileRoute("/_authenticated/calendar")({
   head: () => ({ meta: [{ title: "예약 캘린더 | Schedule HK" }] }),
@@ -151,6 +151,58 @@ function CalendarPage() {
   const swipe = useSwipe(() => step(-1), () => step(1));
   const leavesOn = (date: Date) => (data?.sch ?? []).filter((s) => isStaffNotice(s) && new Date(s.start_at) <= endOfDay(date) && new Date(s.end_at) > startOfDay(date));
   const days = eachDayOfInterval({ start: range.from, end: range.to });
+  // The month grid includes adjacent dates. Count each staff/date once, including OT.
+  type Notice = { schedule: Schedule; day: Date; number: number; ot: boolean };
+  const groups = new Map<string, Notice[]>();
+  const byDay = new Map<Date, Notice[]>();
+  for (const day of days) {
+    const notices: Notice[] = [];
+    for (const schedule of leavesOn(day)) {
+      const employee = scheduleName(schedule).trim();
+      const group = groups.get(employee) ?? [];
+      const last = group[group.length - 1];
+      const number = last ? last.number + Number(last.day !== day) : 1;
+      const entry = { schedule, day, number, ot: schedule.title.startsWith("[OVER TIME]") };
+      group.push(entry);
+      groups.set(employee, group);
+      notices.push(entry);
+    }
+    byDay.set(day, notices);
+  }
+  const noticeColors = new Map<string, string>();
+  for (const employee of [...groups.keys()].sort()) {
+    const profile = profiles?.find(p => p.full_name?.trim() === employee);
+    const seed = Array.from(employee).reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0);
+    let color = L.staffColor(profile?.id, seed);
+    for (let i = 1; i <= STAFF_PALETTE.length && [...noticeColors.values()].includes(color); i++) {
+      color = L.staffColor(null, seed + i);
+    }
+    noticeColors.set(employee, color);
+  }
+  function noticeButton({ schedule, day, number, ot }: Notice, compact = false) {
+    const employee = scheduleName(schedule).trim();
+    const color = noticeColors.get(employee) ?? "#2563EB";
+    const start = new Date(schedule.start_at), end = new Date(schedule.end_at);
+    const time = isAllDayLeave(schedule) ? "" :
+      (start < startOfDay(day) ? "00:00" : format(start, "HH:mm")) + "–" +
+      (end > endOfDay(day) ? "24:00" : format(end, "HH:mm"));
+    const date = format(day, "yyyy.MM.dd");
+    const label = [view === "month" ? number : "", employee, ot ? "OT" : "휴무", date, time].filter(Boolean).join(" ");
+    return (
+      <button key={schedule.id + date} type="button" aria-label={label} title={label}
+        style={{ backgroundColor: tint(color, 0.12), borderColor: tint(color, 0.45), borderLeftColor: color }}
+        className={cn("flex items-center rounded-md border border-l-[3px] text-left text-slate-900",
+          compact ? "mb-1 w-full min-w-0 flex-wrap gap-x-1 px-0.5 py-0.5 text-[10px] sm:px-1 sm:text-[11px]" :
+          "shrink-0 gap-1.5 whitespace-nowrap px-2 py-1.5 text-xs md:px-3 md:text-sm")}
+        onClick={() => openSchedule(schedule)}>
+        {view === "month" && <span className="font-bold tabular-nums">{number}</span>}
+        {ot && <strong className="rounded bg-slate-800 px-1 text-[10px] text-white">OT</strong>}
+        <span className="min-w-0 break-all">{employee}</span>
+        {!compact && <span>· {date}</span>}
+        {time && (!compact || ot) && <span className="min-w-0 break-all tabular-nums">{time}</span>}
+      </button>
+    );
+  }
   const title =
     view === "month" ? format(cursor, "yyyy년 M월") : view === "week" ? `${format(range.from, "M.d")} – ${format(range.to, "M.d")}` : format(cursor, isMobile ? "yyyy년 M월 d일 (EEE)" : "M월 d일 (EEE)", { locale: ko });
 
@@ -291,16 +343,14 @@ function CalendarPage() {
         )}
       </div>
 
-      {(data?.sch ?? []).some((s) => isStaffNotice(s)) && (
-        <Panel className="order-5 mb-2 flex items-center gap-2 px-2 py-1.5 md:order-4 md:mb-3 md:block md:px-4 md:py-3">
-          <h2 className="shrink-0 text-xs font-semibold md:mb-2 md:text-sm">직원 휴무</h2>
-          <div className="flex min-w-0 gap-2 overflow-x-auto md:flex-wrap">
-            {(data?.sch ?? []).filter((s) => isStaffNotice(s)).map((s) => (
-              <button key={s.id} className="shrink-0 whitespace-nowrap rounded-md bg-red-100 px-2 py-1 text-xs text-slate-900 md:px-3 md:py-2 md:text-sm" onClick={() => setSchView(s)}>
-                {scheduleName(s)} · {schedulePeriod(s)}
-              </button>
-            ))}
-          </div>
+      {groups.size > 0 && (
+        <Panel className="order-5 mb-2 min-w-0 space-y-2 px-2 py-2 md:order-4 md:mb-3 md:px-4 md:py-3">
+          <h2 className="text-xs font-semibold md:text-sm">직원 휴무 · OT</h2>
+          {[...groups].map(([employee, notices]) => (
+            <div key={employee} className="flex min-w-0 gap-2 overflow-x-auto md:flex-wrap">
+              {notices.map(entry => noticeButton(entry))}
+            </div>
+          ))}
         </Panel>
       )}
 
@@ -313,18 +363,18 @@ function CalendarPage() {
           </div>
           <div className="grid grid-cols-7">
             {days.map((d) => {
-              const its = dayItems(d);
+              const its = dayItems(d).filter(i => i.kind === "res" || !isStaffNotice(i.s));
               return (
                 <div key={d.toISOString()} className={cn("min-h-20 border-b border-r p-1 text-left align-top sm:min-h-28", !isSameMonth(d, cursor) && "bg-muted/60 text-muted-foreground")}>
                   <button type="button" onClick={() => { setCursor(d); setView("day"); }} className={cn("mb-1 text-xs", isSameDay(d, new Date()) && "inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary text-primary-foreground")}>{format(d, "d")}</button>
-                  {leavesOn(d).map((s) => <button key={s.id} className="mb-1 block w-full truncate rounded border border-red-200 bg-red-50 px-1 text-left text-xs text-slate-900 sm:hidden" onClick={() => openSchedule(s)}>{scheduleName(s)}</button>)}
+                  {byDay.get(d)?.map(entry => noticeButton(entry, true))}
                   <div className="hidden space-y-0.5 sm:block">
                     {its.slice(0, 3).map((i, k) =>
                       i.kind === "res" ? (
                         <ReservationCard key={k} r={i.r} view="month" name={name} compact onClick={(action) => openReservation(i.r, action)} />
                       ) : (
-                        <button key={k} onClick={() => openSchedule(i.s)} className={cn("block w-full truncate rounded px-1 text-left text-[11px]", isStaffNotice(i.s) ? "border border-red-200 bg-red-50 text-slate-900" : "bg-accent text-accent-foreground")}>
-                          {isStaffNotice(i.s) ? scheduleName(i.s) : `${format(start(i), "HH:mm")} ${i.s.title}`}
+                        <button key={k} onClick={() => openSchedule(i.s)} className="block w-full truncate rounded bg-accent px-1 text-left text-[11px] text-accent-foreground">
+                          {format(start(i), "HH:mm")} {i.s.title}
                         </button>
                       ),
                     )}
