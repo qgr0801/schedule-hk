@@ -52,9 +52,14 @@ function MyReservationsContent({ shortcut }: { shortcut: "admin2" | "tokyo" | un
       return data;
     },
   });
-  const preview = admin && staff?.find(person =>
-    person.is_active && external.data?.some(role => role.user_id === person.id) &&
-    (shortcut === "tokyo" ? person.full_name.trim() === "도쿄C" : person.id === previewId));
+  const externalStaff = admin ? staff?.filter(person =>
+    person.is_active && external.data?.some(role => role.user_id === person.id)) ?? [] : [];
+  // The existing external profile uses the legacy spelling 됴쿄C.
+  // Never pick an arbitrary staff member if both spellings are in use.
+  const candidates = externalStaff.filter(person => shortcut === "tokyo"
+    ? ["도쿄C", "됴쿄C"].includes(person.full_name.trim())
+    : person.id === previewId);
+  const preview = candidates.length === 1 ? candidates[0] : undefined;
   const owner = preview ? preview.id : me?.id;
   const links = useQuery({
     queryKey: ["external-performance-routes", "preview", me?.id],
@@ -122,13 +127,13 @@ function MyReservationsContent({ shortcut }: { shortcut: "admin2" | "tokyo" | un
   if (shortcut === "tokyo" && !preview) return (
     <div>
       <PageHeader title="내 예약" desc="도쿄C · 외부 직원 화면 미리보기" />
-      <Panel>{staffError || external.isError ? "계정 정보를 불러오지 못했습니다." : external.isPending || !staff ? "계정 정보를 불러오는 중입니다." : "활성 도쿄C 외부 직원 계정을 찾을 수 없습니다."}</Panel>
+      <Panel>{staffError || external.isError ? "계정 정보를 불러오지 못했습니다." : external.isPending || !staff ? "계정 정보를 불러오는 중입니다." : candidates.length > 1 ? "도쿄C 계정이 여러 개입니다. 최고관리자 화면으로 돌아가 외부 직원을 직접 선택해 주세요." : "활성 도쿄C 외부 직원 계정을 찾을 수 없습니다."}</Panel>
     </div>
   );
 
   return (
     <div>
-      <PageHeader title="내 예약" desc={preview ? `${preview.full_name} · 외부 직원 화면 미리보기` : routeFilter === "all" ? "모든 경로의 예약을 표시합니다." : routeFilter ? "선택한 경로의 예약을 표시합니다." : isExternal ? "내가 등록한 예약과 내 경로에 연결된 예약을 표시합니다." : "내가 등록한 예약만 표시됩니다. 취소된 예약도 이력과 함께 보관됩니다."} />
+      <PageHeader title="내 예약" desc={preview ? `${shortcut === "tokyo" ? "도쿄C" : preview.full_name} · 외부 직원 화면 미리보기` : routeFilter === "all" ? "모든 경로의 예약을 표시합니다." : routeFilter ? "선택한 경로의 예약을 표시합니다." : isExternal ? "내가 등록한 예약과 내 경로에 연결된 예약을 표시합니다." : "내가 등록한 예약만 표시됩니다. 취소된 예약도 이력과 함께 보관됩니다."} />
       {canFilterRoutes && <div className="mb-4 flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-sm">예약 경로별 조회
           <select value={routeId} disabled={!!preview} onChange={e => { setRouteId(e.target.value); setView(e.target.value ? "performance" : "reservations"); }} className="h-9 rounded-md border bg-background px-3">
@@ -142,7 +147,7 @@ function MyReservationsContent({ shortcut }: { shortcut: "admin2" | "tokyo" | un
         {admin && <label className="grid gap-1 text-sm">외부 직원 화면 미리보기
           <select value={previewId} onChange={e => { setPreviewId(e.target.value); setView(e.target.value ? "performance" : "reservations"); setSel(null); }} className="h-9 rounded-md border bg-background px-3">
             <option value="">선택 안 함</option>
-            {staff?.filter(person => person.is_active && external.data?.some(role => role.user_id === person.id)).map(person =>
+            {externalStaff.map(person =>
               <option key={person.id} value={person.id}>{person.full_name}</option>)}
           </select>
         </label>}
